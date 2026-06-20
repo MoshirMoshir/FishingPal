@@ -1,0 +1,42 @@
+{
+  "region": {
+    "left": 600,
+    "top": 80,
+    "width": 760,
+    "height": 120
+  },
+  "green": {
+    "lower": [
+      38,
+      70,
+      70
+    ],
+    "upper": [
+      85,
+      255,
+      255
+    ]
+  },
+  "fish": {
+    "lower": [
+      20,
+      110,
+      110
+    ],
+    "upper": [
+      37,
+      255,
+      255
+    ]
+  },
+  "deadzone_px": 6,
+  "min_band_pixels": 150,
+  "min_fish_pixels": 12,
+  "target_fps": 120,
+  "invert_control": false,
+  "auto_detect": true,
+  "engage_frames": 2,
+  "disengage_frames": 6,
+  "arm_hotkey": "f6",
+  "quit_hotkey": "f8"
+}

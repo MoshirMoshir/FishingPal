@@ -1,0 +1,117 @@
+"""Configuration for the FishingPal auto-fisher.
+
+Holds the screen region to watch, the HSV color ranges used to find the green
+"safe zone" and the fish/line marker, and the control tuning. Values are loaded
+from / saved to a JSON file (default: config.json) so the calibrate tool and the
+bot share the same settings.
+"""
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import asdict, dataclass, field
+from typing import List
+
+DEFAULT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
+
+
+@dataclass
+class ColorRange:
+    """Inclusive HSV range, OpenCV convention (H 0-179, S/V 0-255)."""
+
+    lower: List[int]
+    upper: List[int]
+
+    def as_tuples(self):
+        return tuple(self.lower), tuple(self.upper)
+
+
+@dataclass
+class Config:
+    # Screen rectangle to capture, in pixels on the primary monitor.
+    # Should tightly bracket the horizontal fishing bar.
+    region: dict = field(
+        default_factory=lambda: {"left": 600, "top": 80, "width": 760, "height": 120}
+    )
+
+    # Color of the green "safe zone" you control with the mouse button.
+    green: ColorRange = field(
+        default_factory=lambda: ColorRange([38, 70, 70], [85, 255, 255])
+    )
+    # Color of the fish / line marker you must keep inside the green zone.
+    # Default targets the yellow fish icon.
+    fish: ColorRange = field(
+        default_factory=lambda: ColorRange([20, 110, 110], [37, 255, 255])
+    )
+
+    # --- Control tuning -------------------------------------------------
+    # Pixels of slack around perfect alignment before we act (reduces jitter).
+    deadzone_px: int = 6
+    # Minimum matching pixels for a detection to count (filters noise).
+    min_band_pixels: int = 150
+    min_fish_pixels: int = 12
+    # Loop rate cap. The bar moves fast, so keep this high.
+    target_fps: int = 120
+    # If the bot pushes the bar the WRONG way, flip this.
+    invert_control: bool = False
+
+    # --- Engagement -----------------------------------------------------
+    # When True the bot only sends clicks while a green bar is on screen.
+    auto_detect: bool = True
+    # Frames of agreement before engaging / disengaging (debounce).
+    engage_frames: int = 2
+    disengage_frames: int = 6
+
+    # --- Hotkeys --------------------------------------------------------
+    arm_hotkey: str = "f6"
+    quit_hotkey: str = "f8"
+
+    # ------------------------------------------------------------------
+    @classmethod
+    def from_dict(cls, data: dict) -> "Config":
+        defaults = cls()
+        green = data.get("green", asdict(defaults.green))
+        fish = data.get("fish", asdict(defaults.fish))
+        return cls(
+            region={**defaults.region, **data.get("region", {})},
+            green=ColorRange(list(green["lower"]), list(green["upper"])),
+            fish=ColorRange(list(fish["lower"]), list(fish["upper"])),
+            deadzone_px=int(data.get("deadzone_px", defaults.deadzone_px)),
+            min_band_pixels=int(data.get("min_band_pixels", defaults.min_band_pixels)),
+            min_fish_pixels=int(data.get("min_fish_pixels", defaults.min_fish_pixels)),
+            target_fps=int(data.get("target_fps", defaults.target_fps)),
+            invert_control=bool(data.get("invert_control", defaults.invert_control)),
+            auto_detect=bool(data.get("auto_detect", defaults.auto_detect)),
+            engage_frames=int(data.get("engage_frames", defaults.engage_frames)),
+            disengage_frames=int(data.get("disengage_frames", defaults.disengage_frames)),
+            arm_hotkey=str(data.get("arm_hotkey", defaults.arm_hotkey)),
+            quit_hotkey=str(data.get("quit_hotkey", defaults.quit_hotkey)),
+        )
+
+    def to_dict(self) -> dict:
+        return {
+            "region": self.region,
+            "green": asdict(self.green),
+            "fish": asdict(self.fish),
+            "deadzone_px": self.deadzone_px,
+            "min_band_pixels": self.min_band_pixels,
+            "min_fish_pixels": self.min_fish_pixels,
+            "target_fps": self.target_fps,
+            "invert_control": self.invert_control,
+            "auto_detect": self.auto_detect,
+            "engage_frames": self.engage_frames,
+            "disengage_frames": self.disengage_frames,
+            "arm_hotkey": self.arm_hotkey,
+            "quit_hotkey": self.quit_hotkey,
+        }
+
+    @classmethod
+    def load(cls, path: str = DEFAULT_PATH) -> "Config":
+        if not os.path.exists(path):
+            return cls()
+        with open(path, "r", encoding="utf-8") as fh:
+            return cls.from_dict(json.load(fh))
+
+    def save(self, path: str = DEFAULT_PATH) -> None:
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(self.to_dict(), fh, indent=2)

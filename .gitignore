@@ -1,0 +1,14 @@
+# User-specific tuned config (start from config.example.json)
+config.json
+
+# Screenshots used for calibration
+*.png
+*.jpg
+*.jpeg
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+env/

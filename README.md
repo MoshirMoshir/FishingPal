@@ -1,2 +1,131 @@
-# FishingPal
-Palworld Autofisher
+# FishingPal — Palworld Auto-Fisher
+
+A lightweight screen-vision bot for the Palworld fishing minigame. It watches a
+region of your screen, finds the green **safe zone** and the **fish/line
+marker**, and holds/releases the **left mouse button** to keep the marker inside
+the green bar until the fish is caught.
+
+- 🎣 Pure screen vision — reads pixels only, no game files or memory access.
+- 🟢 Color-tracking controller keeps the bar aligned with the fish.
+- ⌨️ Hotkey arm/disarm (**F6**) and quit (**F8**).
+- 🔎 Auto-detect: only clicks while the minigame is actually on screen.
+- 🛠️ Interactive calibration tool for your resolution/colors.
+
+> Single-player / personal automation. Use it on your own game and have fun.
+
+---
+
+## How it works
+
+```
+screen ──mss──► crop ──OpenCV HSV──► green zone center  ┐
+                                     fish marker x       ├─► error = fish - zone
+                                                         ┘
+   error > 0 (fish right of zone) ──► HOLD  left mouse  (zone moves right)
+   error < 0 (fish left  of zone) ──► RELEASE           (zone drifts left)
+   |error| small                  ──► micro-tap to hover
+```
+
+It's a feedback loop running ~120×/second. The `invert_control` flag flips the
+hold/release direction if your setup moves the bar the other way.
+
+## Install
+
+Requires **Python 3.9+**. Built for **Windows** (where Palworld runs); the input
+layer falls back to `pynput` elsewhere.
+
+```bash
+pip install -r requirements.txt
+```
+
+On Windows, run your terminal **as Administrator** — the `keyboard` library needs
+it for global hotkeys, and games often ignore input from non-elevated senders.
+
+Run Palworld in **Borderless / Windowed** mode on your **primary monitor** so the
+bot can see the bar (it can't read a minimized or background window).
+
+## Calibrate (do this once)
+
+The bar's position and colors depend on your resolution, so calibrate first.
+
+**Recommended — from a screenshot:**
+1. Start a fishing attempt and take a **full-screen** screenshot during the
+   minigame (Win+PrtScn, or Steam's screenshot key).
+2. ```bash
+   python calibrate.py --image path\to\screenshot.png
+   ```
+3. Drag a box tightly around the horizontal fishing bar, press **Enter**.
+4. Adjust the trackbars until:
+   - the **green rectangle** hugs the green safe zone, and
+   - the **red line** sits on the fish/line marker.
+5. Press **s** to save `config.json`, then **q** to quit.
+
+**Alternative — live:** `python calibrate.py --live` grabs your current screen
+instead (handy for positioning the region against static HUD elements).
+
+> Tip: HSV hue is 0–179 in OpenCV. Green ≈ 38–85, yellow fish ≈ 20–37. Widen the
+> S/V *low* bounds if detection drops out; narrow the hue if the two colors bleed
+> into each other.
+
+## Run
+
+```bash
+python autofish.py            # normal
+python autofish.py --debug    # live readout of band/fish/action
+```
+
+1. Switch to Palworld and start fishing.
+2. Press **F6** to arm. With auto-detect on, it engages only while the bar shows.
+3. Press **F6** to disarm, **F8** to quit.
+
+## Tuning (`config.json`)
+
+Start from `config.example.json` (copy it to `config.json`, or just run
+calibrate). Key fields:
+
+| Field | Meaning |
+|-------|---------|
+| `region` | Screen rectangle to watch (`left/top/width/height`, pixels). |
+| `green` / `fish` | HSV `lower`/`upper` bounds for the zone and the marker. |
+| `deadzone_px` | Slack around alignment before acting (raise to reduce jitter). |
+| `invert_control` | Set `true` if the bot pushes the bar the **wrong way**. |
+| `auto_detect` | Only act while a green bar is detected. |
+| `engage_frames` / `disengage_frames` | Debounce before engaging/releasing. |
+| `target_fps` | Loop rate cap (keep high; the bar moves fast). |
+| `arm_hotkey` / `quit_hotkey` | Global hotkeys. |
+
+## Troubleshooting
+
+- **Clicks do nothing in-game** → run the terminal as Administrator; confirm
+  `pydirectinput` installed (`Input backend:` line on startup should say so).
+- **It chases the fish the wrong way** → set `"invert_control": true`.
+- **Never engages** → region/colors are off; re-run calibrate and watch
+  `--debug` (band/fish should read numbers, not `none`).
+- **Jittery / overshoots** → raise `deadzone_px`; make sure `region` isn't so
+  tall it picks up other green UI.
+- **Hotkeys ignored** → another app may hold them; change `arm_hotkey` /
+  `quit_hotkey` in `config.json`.
+
+## Project layout
+
+| File | Purpose |
+|------|---------|
+| `autofish.py` | Main bot: capture loop, controller, hotkeys, input backend. |
+| `vision.py` | Screen capture + color detection (headless self-test). |
+| `calibrate.py` | Interactive region + color tuner; writes `config.json`. |
+| `config.py` | Config dataclass, JSON load/save. |
+| `config.example.json` | Default settings to copy from. |
+
+Sanity-check the logic without the game:
+
+```bash
+python vision.py               # detection self-test (synthetic image)
+python autofish.py --self-test # control-law + engagement self-test
+```
+
+## Notes & limits
+
+- This bot only handles the **bar** mechanic you keep the marker inside. If your
+  fishing UI also has a separate tension/reel gauge, it's ignored.
+- It needs the game visible and unobstructed; overlays or notifications over the
+  bar can throw off detection.
