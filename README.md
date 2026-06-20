@@ -1,0 +1,2 @@
+# FishingPal
+Palworld Autofisher
