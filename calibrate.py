@@ -50,11 +50,79 @@ def _read_color(prefix: str):
     return lo, hi
 
 
+def _gui_available() -> bool:
+    """True if this OpenCV build has highgui (windows/trackbars)."""
+    try:
+        cv2.namedWindow("__fp_probe__")
+        cv2.destroyWindow("__fp_probe__")
+        return True
+    except cv2.error:
+        return False
+
+
+def _auto_region_from_green(frame, green_range, pad: int = 14):
+    """Locate a box around the green bar by scanning the whole frame.
+
+    The green safe zone is only part of the track the fish roams, so the box is
+    padded generously sideways (by the band's own width) to keep the marker in
+    frame even when it drifts outside the green.
+    """
+    mask = color_mask(frame, *green_range)
+    band = find_band(mask, min_pixels=200, min_col=max(3, frame.shape[0] // 120))
+    if band is None:
+        return None
+    rows = np.flatnonzero(mask[:, band.left:band.right + 1].sum(axis=1) > 0)
+    if rows.size == 0:
+        return None
+    top, bot = int(rows.min()), int(rows.max())
+    pad_x = max(pad, band.width)
+    left = max(0, band.left - pad_x)
+    right = min(frame.shape[1] - 1, band.right + pad_x)
+    top = max(0, top - pad)
+    bot = min(frame.shape[0] - 1, bot + pad)
+    return {"left": left, "top": top, "width": right - left, "height": bot - top}
+
+
+def _report_detection(crop, cfg) -> None:
+    band = find_band(color_mask(crop, *cfg.green.as_tuples()), cfg.min_band_pixels)
+    fish_x = find_marker_x(color_mask(crop, *cfg.fish.as_tuples()), cfg.min_fish_pixels)
+    print("  green band:", "center=%.0f width=%d px=%d" % (band.center, band.width, band.pixels)
+          if band else "NOT FOUND (tune 'green' in config.json)")
+    print("  fish marker:", "x=%.0f" % fish_x if fish_x is not None
+          else "NOT FOUND (tune 'fish' in config.json)")
+
+
+def _auto_calibrate(cfg, frame, origin, live, path) -> None:
+    """No-window calibration: find the bar and save config.json."""
+    region = _auto_region_from_green(frame, cfg.green.as_tuples())
+    if region is None:
+        raise SystemExit(
+            "Auto-calibration could not find a green bar in the frame.\n"
+            "Make sure the screenshot shows the fishing minigame, or adjust the\n"
+            "'green' HSV range in config.json and retry."
+        )
+    cfg.region = {"left": region["left"] + origin[0], "top": region["top"] + origin[1],
+                  "width": region["width"], "height": region["height"]}
+    print(f"Detected region: {cfg.region}")
+    if live:
+        from vision import ScreenGrabber
+
+        crop = ScreenGrabber(cfg.region).grab()
+    else:
+        r = region
+        crop = frame[r["top"]:r["top"] + r["height"], r["left"]:r["left"] + r["width"]]
+    _report_detection(crop, cfg)
+    cfg.save(path) if path else cfg.save()
+    print("Saved config.json. Run `python autofish.py --debug` and sanity-check the readout.")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Calibrate FishingPal")
     ap.add_argument("--image", help="full-screen screenshot to calibrate from")
     ap.add_argument("--live", action="store_true", help="calibrate from live screen capture")
     ap.add_argument("--config", default=None, help="config path (default config.json)")
+    ap.add_argument("--auto", action="store_true",
+                    help="no-window mode: auto-find the bar and save config.json")
     args = ap.parse_args()
 
     cfg = Config.load(args.config) if args.config else Config.load()
@@ -69,6 +137,16 @@ def main() -> None:
         frame, mon = _grab_full_monitor()
         origin = (mon["left"], mon["top"])
         live = True
+
+    # Headless OpenCV (or --auto): skip the interactive windows entirely.
+    if args.auto or not _gui_available():
+        if not args.auto:
+            print("This OpenCV build has no GUI support (opencv-python-headless).\n"
+                  "Running auto-calibration. For the interactive tuner instead, run:\n"
+                  "  pip uninstall -y opencv-python-headless opencv-python\n"
+                  "  pip install opencv-python\n")
+        _auto_calibrate(cfg, frame, origin, live, args.config)
+        return
 
     # 1) Pick the region bracketing the horizontal fishing bar.
     print("Draw a box around the fishing bar, then press Enter (c to cancel).")

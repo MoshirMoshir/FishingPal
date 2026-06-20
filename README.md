@@ -34,12 +34,27 @@ hold/release direction if your setup moves the bar the other way.
 Requires **Python 3.9+**. Built for **Windows** (where Palworld runs); the input
 layer falls back to `pynput` elsewhere.
 
-```bash
-pip install -r requirements.txt
+Use a **virtual environment** — it avoids `Access is denied` errors and won't
+disturb your system Python:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-On Windows, run your terminal **as Administrator** — the `keyboard` library needs
-it for global hotkeys, and games often ignore input from non-elevated senders.
+Then run everything through that interpreter, e.g.
+`.venv\Scripts\python.exe autofish.py`. (Or `.venv\Scripts\Activate.ps1` to
+activate the shell; if PowerShell blocks it, first run
+`Set-ExecutionPolicy -Scope Process RemoteSigned`.)
+
+> **Headless OpenCV?** If `pip` installed `opencv-python-headless`, the
+> interactive calibrator's windows won't open. Either install the GUI build in a
+> venv (above), or just calibrate without windows using `--auto` (see below) —
+> the bot itself runs fine on the headless build.
+
+On Windows, if hotkeys or in-game clicks don't register, run your terminal **as
+Administrator** — the `keyboard` library may need it for global hotkeys, and some
+games ignore input from non-elevated senders.
 
 Run Palworld in **Borderless / Windowed** mode on your **primary monitor** so the
 bot can see the bar (it can't read a minimized or background window).
@@ -62,6 +77,17 @@ The bar's position and colors depend on your resolution, so calibrate first.
 
 **Alternative — live:** `python calibrate.py --live` grabs your current screen
 instead (handy for positioning the region against static HUD elements).
+
+**No-window — `--auto`:** for headless OpenCV (or to skip the trackbars), let the
+tool find the bar for you and write `config.json` automatically:
+
+```bash
+python calibrate.py --image shot.png --auto
+```
+
+It locates the green bar, sizes a region around it, prints what it detected, and
+saves. Verify with `python autofish.py --debug`; if the fish leaves the frame,
+widen `region.width` in `config.json`.
 
 > Tip: HSV hue is 0–179 in OpenCV. Green ≈ 38–85, yellow fish ≈ 20–37. Widen the
 > S/V *low* bounds if detection drops out; narrow the hue if the two colors bleed
