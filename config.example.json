@@ -29,7 +29,14 @@
       255
     ]
   },
-  "deadzone_px": 6,
+  "control_kd": 0.14,
+  "control_lead": 0.09,
+  "hysteresis_px": 3.0,
+  "pos_smooth": 0.6,
+  "vel_smooth": 0.35,
+  "max_jump_px": 0.0,
+  "adapt": true,
+  "dropout_grace": 6,
   "min_band_pixels": 150,
   "min_fish_pixels": 12,
   "target_fps": 120,

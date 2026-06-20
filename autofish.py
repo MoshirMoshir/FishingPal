@@ -21,27 +21,20 @@ import time
 from typing import Optional
 
 from config import Config
-
-# Actions the controller can ask for.
-HOLD = "hold"      # press & keep left mouse down  -> moves green zone right
-RELEASE = "release"  # let left mouse up           -> green zone drifts left
-HOVER = "hover"    # micro-tap to roughly hold position
+from controller import HOLD, RELEASE, ControlParams, TrackingController
 
 
-def decide_action(error: float, deadzone: int, invert: bool) -> str:
-    """Pure control law. `error = fish_x - green_center_x`.
-
-    Positive error means the fish is to the RIGHT of the zone center, so by
-    default we hold (which moves the zone right to catch up). `invert` flips it
-    for setups where holding moves the controlled element the other way.
-    """
-    if invert:
-        error = -error
-    if error > deadzone:
-        return HOLD
-    if error < -deadzone:
-        return RELEASE
-    return HOVER
+def control_params(cfg: Config) -> ControlParams:
+    return ControlParams(
+        kd=cfg.control_kd,
+        lead=cfg.control_lead,
+        hysteresis_px=cfg.hysteresis_px,
+        pos_smooth=cfg.pos_smooth,
+        vel_smooth=cfg.vel_smooth,
+        max_jump_px=cfg.max_jump_px,
+        invert=cfg.invert_control,
+        adapt=cfg.adapt,
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -132,6 +125,7 @@ def run(cfg: Config, debug: bool = False) -> None:
     grabber = ScreenGrabber(cfg.region)
     mouse = MouseButton()
     engagement = Engagement(cfg)
+    controller = TrackingController(control_params(cfg))
 
     state = {"armed": False, "quit": False}
 
@@ -154,10 +148,11 @@ def run(cfg: Config, debug: bool = False) -> None:
 
     frame_time = 1.0 / max(1, cfg.target_fps)
     last_log = 0.0
+    dropout = 0
 
     try:
         while not state["quit"]:
-            t0 = time.perf_counter()
+            now = time.perf_counter()
             bgr = grabber.grab()
 
             green = color_mask(bgr, *cfg.green.as_tuples())
@@ -169,30 +164,33 @@ def run(cfg: Config, debug: bool = False) -> None:
             engaged = engagement.update(minigame_active) if cfg.auto_detect else True
 
             action = None
-            if state["armed"] and engaged and minigame_active:
-                error = fish_x - band.center
-                action = decide_action(error, cfg.deadzone_px, cfg.invert_control)
-                if action == HOLD:
-                    mouse.press()
-                elif action == RELEASE:
-                    mouse.release()
-                else:
-                    mouse.toggle()
+            if state["armed"] and engaged:
+                if minigame_active:
+                    action = controller.update(fish_x, band.center, band.width, now)
+                    dropout = 0
+                elif dropout < cfg.dropout_grace:
+                    dropout += 1
+                    action = controller.last_action  # coast through a brief dropout
+                mouse.press() if action == HOLD else mouse.release()
             else:
                 mouse.release()
+                controller.reset()
+                dropout = 0
 
-            if debug and t0 - last_log > 0.2:
-                last_log = t0
+            if debug and now - last_log > 0.15:
+                last_log = now
+                d = controller.debug
                 bc = f"{band.center:6.1f}" if band else "  none"
                 fx = f"{fish_x:6.1f}" if fish_x is not None else "  none"
+                err = f"{fish_x - band.center:+6.1f}" if minigame_active else "    --"
                 print(
-                    f"armed={int(state['armed'])} engaged={int(engaged)} "
-                    f"band={bc} fish={fx} act={action or '-':7} "
-                    f"down={int(mouse.is_down)}",
-                    end="\r",
+                    f"arm={int(state['armed'])} eng={int(engaged)} "
+                    f"band={bc} fish={fx} err={err} "
+                    f"vf={d['vf']:+7.0f} vb={d['vb']:+7.0f} "
+                    f"-> {action or 'idle':7} down={int(mouse.is_down)}"
                 )
 
-            dt = time.perf_counter() - t0
+            dt = time.perf_counter() - now
             if dt < frame_time:
                 time.sleep(frame_time - dt)
     finally:
@@ -202,14 +200,20 @@ def run(cfg: Config, debug: bool = False) -> None:
 
 
 def _self_test() -> None:
-    # Default orientation: fish right of center -> hold to chase it.
-    assert decide_action(50, 6, invert=False) == HOLD
-    assert decide_action(-50, 6, invert=False) == RELEASE
-    assert decide_action(0, 6, invert=False) == HOVER
-    assert decide_action(3, 6, invert=False) == HOVER  # inside deadzone
-    # Inverted setups flip hold/release.
-    assert decide_action(50, 6, invert=True) == RELEASE
-    assert decide_action(-50, 6, invert=True) == HOLD
+    # A persistent right-of-center fish (bar can't keep up) must end up holding.
+    c = TrackingController(control_params(Config()))
+    c.update(330, 250, 80, now=0.0)
+    act, t, fx = RELEASE, 0.0, 330.0
+    for _ in range(20):
+        t += 0.02
+        fx += 4  # fish drifting right, bar pinned at 250
+        act = c.update(fx, 250, 80, now=t)
+    assert act == HOLD, f"expected HOLD chasing a right-moving fish, got {act}"
+
+    # Inverting flips the command for the same situation.
+    ci = TrackingController(control_params(Config(invert_control=True)))
+    ci.update(300, 250, 80, now=0.0)
+    assert ci.update(360, 250, 80, now=0.05) == RELEASE
 
     eng = Engagement(Config(engage_frames=2, disengage_frames=3))
     assert eng.update(True) is False  # 1 hit, not yet
@@ -217,7 +221,7 @@ def _self_test() -> None:
     assert eng.update(False) is True  # debounced
     assert eng.update(False) is True
     assert eng.update(False) is False  # 3 misses -> disengaged
-    print("autofish self-test OK  (control law + engagement debounce)")
+    print("autofish self-test OK  (predictive controller + engagement debounce)")
 
 
 def main() -> None:

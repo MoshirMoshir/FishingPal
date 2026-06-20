@@ -44,9 +44,22 @@ class Config:
         default_factory=lambda: ColorRange([20, 110, 110], [37, 255, 255])
     )
 
-    # --- Control tuning -------------------------------------------------
-    # Pixels of slack around perfect alignment before we act (reduces jitter).
-    deadzone_px: int = 6
+    # --- Control tuning (predictive tracking controller) ----------------
+    # Look-ahead horizons in seconds: how far ahead to predict the bar (damps
+    # overshoot) and how far to lead the moving fish by its own velocity.
+    control_kd: float = 0.14
+    control_lead: float = 0.09
+    # Hold/release switching band in pixels (limits chatter).
+    hysteresis_px: float = 3.0
+    # Position / velocity smoothing (0..1, higher = more responsive, less smooth).
+    pos_smooth: float = 0.6
+    vel_smooth: float = 0.35
+    # Reject single-frame fish jumps larger than this (px). 0 = auto from width.
+    max_jump_px: float = 0.0
+    # Self-calibrate the look-ahead to the measured bar/fish speeds while fishing.
+    adapt: bool = True
+    # Keep applying the last action through this many dropped-detection frames.
+    dropout_grace: int = 6
     # Minimum matching pixels for a detection to count (filters noise).
     min_band_pixels: int = 150
     min_fish_pixels: int = 12
@@ -76,7 +89,14 @@ class Config:
             region={**defaults.region, **data.get("region", {})},
             green=ColorRange(list(green["lower"]), list(green["upper"])),
             fish=ColorRange(list(fish["lower"]), list(fish["upper"])),
-            deadzone_px=int(data.get("deadzone_px", defaults.deadzone_px)),
+            control_kd=float(data.get("control_kd", defaults.control_kd)),
+            control_lead=float(data.get("control_lead", defaults.control_lead)),
+            hysteresis_px=float(data.get("hysteresis_px", defaults.hysteresis_px)),
+            pos_smooth=float(data.get("pos_smooth", defaults.pos_smooth)),
+            vel_smooth=float(data.get("vel_smooth", defaults.vel_smooth)),
+            max_jump_px=float(data.get("max_jump_px", defaults.max_jump_px)),
+            adapt=bool(data.get("adapt", defaults.adapt)),
+            dropout_grace=int(data.get("dropout_grace", defaults.dropout_grace)),
             min_band_pixels=int(data.get("min_band_pixels", defaults.min_band_pixels)),
             min_fish_pixels=int(data.get("min_fish_pixels", defaults.min_fish_pixels)),
             target_fps=int(data.get("target_fps", defaults.target_fps)),
@@ -93,7 +113,14 @@ class Config:
             "region": self.region,
             "green": asdict(self.green),
             "fish": asdict(self.fish),
-            "deadzone_px": self.deadzone_px,
+            "control_kd": self.control_kd,
+            "control_lead": self.control_lead,
+            "hysteresis_px": self.hysteresis_px,
+            "pos_smooth": self.pos_smooth,
+            "vel_smooth": self.vel_smooth,
+            "max_jump_px": self.max_jump_px,
+            "adapt": self.adapt,
+            "dropout_grace": self.dropout_grace,
             "min_band_pixels": self.min_band_pixels,
             "min_fish_pixels": self.min_fish_pixels,
             "target_fps": self.target_fps,

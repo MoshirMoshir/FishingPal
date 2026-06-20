@@ -104,6 +104,23 @@ python autofish.py --debug    # live readout of band/fish/action
 2. Press **F6** to arm. With auto-detect on, it engages only while the bar shows.
 3. Press **F6** to disarm, **F8** to quit.
 
+## The controller
+
+Keeping the marker centered isn't a simple "hold if it's to the right" — the bar
+carries momentum and the fish can move faster than the bar, so naive control
+overshoots and the fish escapes. FishingPal instead estimates the **velocity of
+both the fish and the bar** each frame, predicts a short time ahead, and **leads
+the fish** by its own velocity. It also **self-calibrates** (`adapt`): it measures
+the bar's and fish's speeds while you play and stretches the look-ahead when the
+fish is outrunning the bar.
+
+In simulation this roughly halves the "fish escaped the zone" rate versus the
+naive approach. You can verify/extend the logic headless:
+
+```bash
+python controller.py          # closed-loop sim: predictive vs naive
+```
+
 ## Tuning (`config.json`)
 
 Start from `config.example.json` (copy it to `config.json`, or just run
@@ -113,12 +130,23 @@ calibrate). Key fields:
 |-------|---------|
 | `region` | Screen rectangle to watch (`left/top/width/height`, pixels). |
 | `green` / `fish` | HSV `lower`/`upper` bounds for the zone and the marker. |
-| `deadzone_px` | Slack around alignment before acting (raise to reduce jitter). |
+| `control_lead` | Seconds to **lead the fish** by its velocity. Raise if the fish keeps slipping ahead of the bar. |
+| `control_kd` | Seconds to **look ahead on the bar** (releases earlier to damp overshoot). Raise if it overshoots and wobbles. |
+| `hysteresis_px` | Hold/release switching band. Raise to reduce twitchiness. |
+| `pos_smooth` / `vel_smooth` | 0–1 smoothing; **lower = smoother** (use if detection is noisy), higher = snappier. |
+| `adapt` | Self-tune the look-ahead to measured speeds while fishing. |
 | `invert_control` | Set `true` if the bot pushes the bar the **wrong way**. |
 | `auto_detect` | Only act while a green bar is detected. |
+| `dropout_grace` | Frames to coast through a brief detection dropout. |
 | `engage_frames` / `disengage_frames` | Debounce before engaging/releasing. |
 | `target_fps` | Loop rate cap (keep high; the bar moves fast). |
 | `arm_hotkey` / `quit_hotkey` | Global hotkeys. |
+
+**If the fish still escapes:** first confirm `--debug` shows steady `band`/`fish`
+numbers and sane `vf`/`vb` velocities. Then, a frame at a time: bump
+`control_lead` (chase sooner) and `control_kd` (brake sooner) by ~0.03 each. If
+it gets twitchy instead, lower `pos_smooth`/`vel_smooth` toward ~0.4 or raise
+`hysteresis_px`.
 
 ## Troubleshooting
 
@@ -127,8 +155,9 @@ calibrate). Key fields:
 - **It chases the fish the wrong way** → set `"invert_control": true`.
 - **Never engages** → region/colors are off; re-run calibrate and watch
   `--debug` (band/fish should read numbers, not `none`).
-- **Jittery / overshoots** → raise `deadzone_px`; make sure `region` isn't so
-  tall it picks up other green UI.
+- **Overshoots / wobbles** → raise `control_kd` and `hysteresis_px`; make sure
+  `region` isn't so tall it picks up other green UI.
+- **Fish outruns the bar** → raise `control_lead`; keep `adapt: true`.
 - **Hotkeys ignored** → another app may hold them; change `arm_hotkey` /
   `quit_hotkey` in `config.json`.
 
@@ -136,7 +165,8 @@ calibrate). Key fields:
 
 | File | Purpose |
 |------|---------|
-| `autofish.py` | Main bot: capture loop, controller, hotkeys, input backend. |
+| `autofish.py` | Main bot: capture loop, hotkeys, input backend, debug readout. |
+| `controller.py` | Predictive tracking controller (headless closed-loop sim). |
 | `vision.py` | Screen capture + color detection (headless self-test). |
 | `calibrate.py` | Interactive region + color tuner; writes `config.json`. |
 | `config.py` | Config dataclass, JSON load/save. |
