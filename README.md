@@ -101,15 +101,31 @@ detected the bar + fish in 7/8 samples:
   [MISS   ] shot8.png
 ```
 
-Add more screenshots of the scenes it marks `PARTIAL`/`MISS` and re-run — it
-improves each round. It's headless (works without the GUI build), and the samples
-can be **any resolution** (it finds the bar by shape/color, not fixed
-coordinates), so the learned colors are resolution-independent. It saves only the
-colors — pair them with a fixed `region` for your play resolution, or run
-`autofish.py --auto-locate` (now much more reliable with the tightened colors).
+It's headless (works without the GUI build), and the samples can be **any
+resolution** (it finds the bar by shape/color, not fixed coordinates), so the
+learned colors are resolution-independent. It saves only the colors — pair them
+with a calibrated `region` for your play resolution.
 
-**Manual per-scene sampling (`--sample`):** the most precise option — you box the
-green zone and fish yourself in each scene:
+**Review & fix — `--review` (recommended after `--learn`):** confirm what
+`--learn` got right and hand-fix the rest, without recreating any scene:
+
+```bash
+python calibrate.py --review samples/
+```
+
+For each sample it shows the detection (green box on the zone, red line on the
+fish) and waits for a key:
+- **y / Enter** — correct; it keeps those colors.
+- **n** — wrong (or it's a `MISS`): box the **green zone**, then the **fish**, by
+  hand right on that screenshot.
+- **s** skip, **q** stop.
+
+Then it relearns the ranges from everything you approved/corrected and saves. This
+is the cleanest way to deal with a `MISS` you can't re-capture — you fix it in the
+shot you already have.
+
+**Manual per-scene sampling (`--sample`):** box the green zone and fish yourself in
+each scene up front (same idea as `--review`, without the auto pass first):
 
 1. ```bash
    python calibrate.py --sample ocean.png cave.png night.png
@@ -156,32 +172,15 @@ widen `region.width` in `config.json`.
 ```bash
 python autofish.py            # normal (uses the calibrated region)
 python autofish.py --debug    # live readout of band/fish/action
-python autofish.py --auto-locate --debug   # find the bar on screen, no region needed
 ```
 
 1. Switch to Palworld and start fishing.
 2. Press **F6** to arm. With auto-detect on, it engages only while the bar shows.
 3. Press **F6** to disarm, **F8** to quit.
 
-## Two ways to find the bar
-
-**Fixed region (calibrated)** — the default. You calibrate once; the bot watches
-that exact rectangle. Most reliable, lowest CPU, most precise. Redo calibration
-if your resolution or HUD layout changes.
-
-**Auto-locate (self-calibrating)** — `--auto-locate` (or `"auto_locate": true`).
-The bot scans the **whole screen** for the bar each catch, locks a region around
-it, then runs the same precise controller. Just arm and fish — no region setup,
-and it's **resolution / aspect-ratio independent** because it searches the whole
-screen. It still uses your green/fish colors (colors don't change with
-resolution), and it confirms a fish marker next to the green so it doesn't lock
-onto other green HUD (`require_marker`). Costs a little CPU while searching, and
-can mis-lock if another green+yellow element is on screen.
-
-> Recommendation: prefer a **fixed region** with **`--sample` calibration** — it's
-> the most reliable, especially across scenes. Auto-locate is convenient when you
-> change resolution, but a busy/varied background makes it more likely to mis-lock,
-> so keep `require_marker: true` and treat it as the fallback, not the default.
+The bot watches the fixed `region` you calibrate. It's resolution-independent in
+*color* (so calibration carries across resolutions), but the `region` itself is
+per-resolution — redraw it if you change resolution or HUD scale.
 
 ## The controller
 
@@ -215,9 +214,8 @@ calibrate). Key fields:
 | `pos_smooth` / `vel_smooth` | 0–1 smoothing; **lower = smoother** (use if detection is noisy), higher = snappier. |
 | `adapt` | Self-tune the look-ahead to measured speeds while fishing. |
 | `invert_control` | Set `true` if the bot pushes the bar the **wrong way**. |
-| `auto_locate` | Find the bar on screen automatically instead of using `region`. |
-| `require_marker` | In auto-locate, only lock onto green that has a fish marker nearby. |
 | `auto_detect` | Only act while a green bar is detected. |
+| `require_marker` | During `--learn`/`--review`, only treat green as the bar if a fish marker is nearby. |
 | `dropout_grace` | Frames to coast through a brief detection dropout. |
 | `engage_frames` / `disengage_frames` | Debounce before engaging/releasing. |
 | `target_fps` | Loop rate cap (keep high; the bar moves fast). |
@@ -239,11 +237,8 @@ it gets twitchy instead, lower `pos_smooth`/`vel_smooth` toward ~0.4 or raise
 - **Overshoots / wobbles** → raise `control_kd` and `hysteresis_px`; make sure
   `region` isn't so tall it picks up other green UI.
 - **Fish outruns the bar** → raise `control_lead`; keep `adapt: true`.
-- **Auto-locate grabs the wrong thing** → keep `require_marker: true`, tune the
-  green/fish colors, or switch to a fixed calibrated `region`.
-- **Auto-locate never finds the bar** → your colors don't match; re-run
-  `calibrate.py` to fix the green/fish ranges (`--auto-locate --debug` will say
-  `bar located ...` once it does).
+- **Misreads in some scenes** → collect screenshots of them and run
+  `calibrate.py --review samples/` to confirm the good ones and hand-fix the rest.
 - **Hotkeys ignored** → another app may hold them; change `arm_hotkey` /
   `quit_hotkey` in `config.json`.
 

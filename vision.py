@@ -41,20 +41,6 @@ class ScreenGrabber:
         return cv2.cvtColor(raw, cv2.COLOR_BGRA2BGR)
 
 
-class Screen:
-    """Capture any rectangle on demand; exposes the primary monitor geometry."""
-
-    def __init__(self):
-        import mss
-
-        self._sct = mss.mss()
-        self.monitor = self._sct.monitors[1]  # primary monitor (absolute coords)
-
-    def grab(self, region: dict) -> np.ndarray:
-        raw = np.asarray(self._sct.grab(region))  # BGRA
-        return cv2.cvtColor(raw, cv2.COLOR_BGRA2BGR)
-
-
 def color_mask(bgr: np.ndarray, lower, upper) -> np.ndarray:
     """Binary mask of pixels whose HSV falls in [lower, upper]."""
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)

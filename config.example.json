@@ -44,7 +44,6 @@
   "auto_detect": true,
   "engage_frames": 2,
   "disengage_frames": 6,
-  "auto_locate": false,
   "require_marker": true,
   "arm_hotkey": "f6",
   "quit_hotkey": "f8"

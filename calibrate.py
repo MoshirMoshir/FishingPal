@@ -182,6 +182,95 @@ def _learn_from_images(cfg, paths, require_marker, rounds=3):
     return report
 
 
+def _select_roi_scaled(title, img, max_w=1500, max_h=820):
+    """selectROI on an image scaled to fit the screen; returns original-scale box."""
+    h, w = img.shape[:2]
+    scale = min(1.0, max_w / w, max_h / h)
+    disp = cv2.resize(img, (int(w * scale), int(h * scale))) if scale < 1 else img
+    x, y, ww, hh = cv2.selectROI(title, disp, showCrosshair=True)
+    cv2.destroyWindow(title)
+    if not (ww and hh):
+        return 0, 0, 0, 0
+    inv = 1.0 / scale if scale < 1 else 1.0
+    return int(x * inv), int(y * inv), int(ww * inv), int(hh * inv)
+
+
+def _review_calibrate(cfg, image_paths, path):
+    """Human-in-the-loop: confirm each auto-detection, hand-fix the rest, relearn."""
+    paths = _expand_paths(image_paths)
+    frames = [(p, cv2.imread(p)) for p in paths]
+    frames = [(p, f) for p, f in frames if f is not None]
+    if not frames:
+        raise SystemExit("no readable images to review")
+
+    g_rng = (cfg.green.lower, cfg.green.upper)
+    f_rng = (cfg.fish.lower, cfg.fish.upper)
+    green_s, fish_s = [], []
+    accepted = corrected = skipped = 0
+
+    print("Review keys:  y/Enter = correct   n = fix by hand   s = skip   q = stop")
+    for idx, (p, img) in enumerate(frames):
+        tag = f"[{idx + 1}/{len(frames)}] {os.path.basename(p)}"
+        loc = locate_bar(img, g_rng, f_rng, require_marker=cfg.require_marker,
+                         min_fish_pixels=cfg.min_fish_pixels)
+        key = ord("n")  # not detected -> straight to manual fix
+        crop = gm = fm = None
+        if loc is not None:
+            crop = img[loc["top"]:loc["top"] + loc["height"],
+                       loc["left"]:loc["left"] + loc["width"]]
+            gm = color_mask(crop, *g_rng)
+            fm = color_mask(crop, *f_rng)
+            band = find_band(gm, cfg.min_band_pixels)
+            fx = find_marker_x(fm, cfg.min_fish_pixels)
+            overlay = annotate(crop, band, fx)
+            masks = cv2.cvtColor(cv2.bitwise_or(gm, fm), cv2.COLOR_GRAY2BGR)
+            view = np.vstack([overlay, masks]) if overlay.shape == masks.shape else overlay
+            cv2.putText(view, "y=correct  n=fix  s=skip  q=stop", (4, 13),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.42, (255, 255, 255), 1)
+            s = max(1.0, 240.0 / view.shape[0])
+            disp = cv2.resize(view, None, fx=s, fy=s, interpolation=cv2.INTER_NEAREST)
+            cv2.imshow(tag, disp)
+            key = cv2.waitKey(0) & 0xFF
+            cv2.destroyWindow(tag)
+
+        if key in (ord("y"), 13, 32) and loc is not None:
+            hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+            if int((gm > 0).sum()):
+                green_s.append(hsv[gm > 0])
+            if int((fm > 0).sum()):
+                fish_s.append(hsv[fm > 0])
+            accepted += 1
+        elif key == ord("s"):
+            skipped += 1
+        elif key in (ord("q"), 27):
+            break
+        else:  # 'n' or not detected -> draw the truth by hand
+            print(f"  {tag}: box the GREEN zone (Enter; c = skip this image)")
+            gx, gy, gw, gh = _select_roi_scaled(f"GREEN  {tag}", img)
+            if not (gw and gh):
+                skipped += 1
+                continue
+            print(f"  {tag}: box the FISH marker")
+            fx2, fy2, fw, fh = _select_roi_scaled(f"FISH  {tag}", img)
+            hsvf = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+            green_s.append(_vivid(hsvf[gy:gy + gh, gx:gx + gw]))
+            if fw and fh:
+                fish_s.append(_vivid(hsvf[fy2:fy2 + fh, fx2:fx2 + fw]))
+            corrected += 1
+
+    if green_s:
+        cfg.green.lower, cfg.green.upper = _range_from(green_s)
+    if fish_s:
+        cfg.fish.lower, cfg.fish.upper = _range_from(fish_s)
+    print(f"\naccepted={accepted}  corrected={corrected}  skipped={skipped}")
+    print(f"green={cfg.green.lower}-{cfg.green.upper}  fish={cfg.fish.lower}-{cfg.fish.upper}")
+    if green_s or fish_s:
+        cfg.save(path) if path else cfg.save()
+        print("Saved config.json.")
+    else:
+        print("Nothing sampled; config unchanged.")
+
+
 def _sample_calibrate(cfg, image_paths, path) -> None:
     """Derive scene-robust color ranges by sampling the bar/fish across images."""
     frames = [(p, cv2.imread(p)) for p in image_paths]
@@ -304,6 +393,9 @@ def main() -> None:
     ap.add_argument("--learn", nargs="+", metavar="PATH",
                     help="no-window training: learn colors from a folder/list of "
                          "sample frames, then report which it detects")
+    ap.add_argument("--review", nargs="+", metavar="PATH",
+                    help="GUI review: confirm each detection, hand-fix the misses, "
+                         "and relearn colors from what you approve")
     ap.add_argument("--hex", nargs="+", metavar="NAME=HEX", dest="hexes",
                     help="set colors directly, e.g. --hex green=#74faa1 fish=#fdf289")
     ap.add_argument("--config", default=None, help="config path (default config.json)")
@@ -313,6 +405,13 @@ def main() -> None:
 
     cfg = Config.load(args.config) if args.config else Config.load()
     origin = (0, 0)  # absolute screen offset of the captured frame
+
+    if args.review:
+        if not _gui_available():
+            raise SystemExit("--review needs the GUI build of OpenCV "
+                             "(pip install opencv-python in a venv).")
+        _review_calibrate(cfg, args.review, args.config)
+        return
 
     if args.hexes:
         for item in args.hexes:
@@ -341,9 +440,9 @@ def main() -> None:
             extra = f"  band={center:.0f} fish={fx:.0f}" if status == "OK" else ""
             print(f"  [{status:7}] {os.path.basename(p)}{extra}")
         cfg.save(args.config) if args.config else cfg.save()
-        print("\nSaved learned colors to config.json. Re-run with more samples in "
-              "the failing scenes to improve. (Region unchanged — keep your "
-              "calibrated region, or use `autofish.py --auto-locate`.)")
+        print("\nSaved learned colors to config.json. For PARTIAL/MISS samples, run "
+              "`calibrate.py --review <those images>` to hand-fix them. (Colors only "
+              "— your `region` is unchanged.)")
         return
 
     if args.sample:
