@@ -228,6 +228,15 @@ The bot watches the fixed `region` you calibrate. It's resolution-independent in
 *color* (so calibration carries across resolutions), but the `region` itself is
 per-resolution — redraw it if you change resolution or HUD scale.
 
+**Tab away safely:** by default the bot only sends clicks while a window titled
+**Palworld** is focused, so alt-tabbing to a browser pauses it automatically (the
+overlay shows `paused (tab away)`). Change the title with `--focus-window "..."`
+or turn it off with `--no-focus-check`.
+
+**Multiple monitors:** calibrate the region with `calibrate.py --live` — it now
+captures the whole virtual desktop, so you can box the bar even when Palworld is
+on a second screen, and the bot captures the right monitor.
+
 ## The controller
 
 Keeping the marker centered isn't a simple "hold if it's to the right" — the bar
@@ -276,6 +285,8 @@ calibrate). Key fields:
 | `band_stability_ratio` | Reject a frame whose green band balloons past this ×median width (a background leak). `<= 1` disables. |
 | `invert_control` | Set `true` if the bot pushes the bar the **wrong way**. |
 | `track_in_bar` | Track the marker **line inside the bar** (default), not the fish icon floating above it. Set `false` to chase the largest yellow blob anywhere. |
+| `require_icon` | Only count a detection when the **fish icon** above the bar is present (filters out false positives like grass while walking). Set `false` if it ever won't engage. |
+| `focus_title` | Only act while a window with this title is focused (default `Palworld`; empty = always). |
 | `auto_detect` | Only act while a green bar is detected. |
 | `require_marker` | During `--learn`/`--review`, only treat green as the bar if a fish marker is nearby. |
 | `dropout_grace` | Frames to coast through a brief detection dropout. |
@@ -311,6 +322,7 @@ it gets twitchy instead, lower `pos_smooth`/`vel_smooth` toward ~0.4 or raise
 | `autofish.py` | Main bot: capture loop, hotkeys, input backend, debug readout. |
 | `controller.py` | Predictive tracking controller (headless closed-loop sim). |
 | `overlay.py` | Optional always-on-top status overlay (graceful fallback). |
+| `window.py` | Foreground-window check (pause when tabbed away). |
 | `vision.py` | Screen capture + color detection (headless self-test). |
 | `calibrate.py` | Interactive region + color tuner; writes `config.json`. |
 | `config.py` | Config dataclass, JSON load/save. |

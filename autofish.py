@@ -133,6 +133,7 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
     import keyboard  # lazy: needs OS hooks, only required for live run
 
     from vision import ScreenGrabber, detect
+    from window import is_focused
 
     grabber = ScreenGrabber(cfg.region)
     mouse = MouseButton()
@@ -177,6 +178,7 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
     last_log = last_ov = 0.0
     dropout = 0
     prev_engaged = False
+    prev_focused = True
     move_applied = False
     widths = deque(maxlen=20)  # recent band widths, for the stability gate
 
@@ -206,8 +208,15 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
                 stable = band_trustworthy(band.width, median_w, cfg.band_stability_ratio)
                 widths.append(band.width)
 
+            # Pause input when the game isn't the focused window (tabbed away).
+            focused = is_focused(cfg.focus_title)
+            if state["armed"] and focused != prev_focused:
+                print("[FishingPal] " + ("resumed (game focused)" if focused
+                                         else "paused (window not focused)"))
+            prev_focused = focused
+
             action = None
-            if state["armed"] and engaged:
+            if state["armed"] and engaged and focused:
                 if minigame_active and stable:
                     action = controller.update(fish_x, band.center, band.width, now)
                     dropout = 0
@@ -255,6 +264,8 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
                     ov.set_armed(state["armed"])
                     if not state["armed"]:
                         ov.set_status("idle")
+                    elif not focused:
+                        ov.set_status("paused (tab away)")
                     elif engaged and minigame_active:
                         ov.set_status("FISHING")
                     elif engaged:
@@ -313,6 +324,11 @@ def main() -> None:
                         help="show an on-screen status overlay")
     parser.add_argument("--overlay-pos", default="top-right", choices=OVERLAY_POSITIONS,
                         help="overlay corner/edge (default top-right); or drag it with F7")
+    parser.add_argument("--focus-window", metavar="TITLE", default=None,
+                        help="only act while a window with this title is focused "
+                             "(default 'Palworld')")
+    parser.add_argument("--no-focus-check", action="store_true",
+                        help="act regardless of which window is focused")
     parser.add_argument("--self-test", action="store_true", help="test logic and exit")
     args = parser.parse_args()
 
@@ -321,6 +337,10 @@ def main() -> None:
         return
 
     cfg = Config.load(args.config) if args.config else Config.load()
+    if args.no_focus_check:
+        cfg.focus_title = ""
+    elif args.focus_window is not None:
+        cfg.focus_title = args.focus_window
     try:
         run(cfg, debug=args.debug, overlay=args.overlay, overlay_pos=args.overlay_pos)
     except KeyboardInterrupt:

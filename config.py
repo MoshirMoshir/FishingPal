@@ -104,6 +104,10 @@ class Config:
     # accept it as the fishing bar (rejects other green HUD).
     require_marker: bool = True
 
+    # Only act while a window whose title contains this is focused (so the bot
+    # pauses when you tab away). Empty string disables the check.
+    focus_title: str = "Palworld"
+
     # --- Hotkeys --------------------------------------------------------
     arm_hotkey: str = "f6"
     quit_hotkey: str = "f8"
@@ -140,6 +144,7 @@ class Config:
             engage_frames=int(data.get("engage_frames", defaults.engage_frames)),
             disengage_frames=int(data.get("disengage_frames", defaults.disengage_frames)),
             require_marker=bool(data.get("require_marker", defaults.require_marker)),
+            focus_title=str(data.get("focus_title", defaults.focus_title)),
             arm_hotkey=str(data.get("arm_hotkey", defaults.arm_hotkey)),
             quit_hotkey=str(data.get("quit_hotkey", defaults.quit_hotkey)),
             overlay_xy=data.get("overlay_xy", defaults.overlay_xy),
@@ -169,6 +174,7 @@ class Config:
             "engage_frames": self.engage_frames,
             "disengage_frames": self.disengage_frames,
             "require_marker": self.require_marker,
+            "focus_title": self.focus_title,
             "arm_hotkey": self.arm_hotkey,
             "quit_hotkey": self.quit_hotkey,
             "overlay_xy": self.overlay_xy,

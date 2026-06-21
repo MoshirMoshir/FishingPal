@@ -51,7 +51,10 @@ def _grab_full_monitor():
     import mss
 
     sct = mss.mss()
-    mon = sct.monitors[1]  # primary monitor
+    # monitors[0] is the whole virtual desktop (all monitors), so you can select
+    # the bar even when Palworld is on a second screen. Its left/top may be
+    # negative; callers offset by it to get absolute coordinates.
+    mon = sct.monitors[0]
     img = cv2.cvtColor(np.asarray(sct.grab(mon)), cv2.COLOR_BGRA2BGR)
     return img, mon
 
@@ -590,10 +593,10 @@ def main() -> None:
         _auto_calibrate(cfg, frame, origin, live, args.config)
         return
 
-    # 1) Pick the region bracketing the horizontal fishing bar.
+    # 1) Pick the region bracketing the horizontal fishing bar (scaled to fit,
+    #    so a multi-monitor virtual desktop is selectable).
     print("Draw a box around the fishing bar, then press Enter (c to cancel).")
-    x, y, w, h = cv2.selectROI("Select fishing bar region", frame, showCrosshair=True)
-    cv2.destroyWindow("Select fishing bar region")
+    x, y, w, h = _select_roi_scaled("Select fishing bar region", frame)
     if w == 0 or h == 0:
         print("No region selected; keeping existing region.")
         x, y, w, h = (
