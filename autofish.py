@@ -20,8 +20,18 @@ import sys
 import time
 from typing import Optional
 
+import statistics
+from collections import deque
+
 from config import Config
 from controller import HOLD, RELEASE, ControlParams, TrackingController
+
+
+def band_trustworthy(width: float, median: float, ratio: float) -> bool:
+    """False when the band width has ballooned vs the recent median (a leak)."""
+    if ratio <= 1.0 or median <= 0:
+        return True
+    return median / ratio <= width <= median * ratio
 
 
 def control_params(cfg: Config) -> ControlParams:
@@ -159,6 +169,7 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False) -> None:
     last_log = last_ov = 0.0
     dropout = 0
     prev_engaged = False
+    widths = deque(maxlen=20)  # recent band widths, for the stability gate
 
     try:
         while not state["quit"]:
@@ -179,19 +190,27 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False) -> None:
                 print("[FishingPal] minigame ended -> released")
             prev_engaged = engaged
 
+            stable = True
+            if minigame_active:
+                median_w = statistics.median(widths) if widths else band.width
+                stable = band_trustworthy(band.width, median_w, cfg.band_stability_ratio)
+                widths.append(band.width)
+
             action = None
             if state["armed"] and engaged:
-                if minigame_active:
+                if minigame_active and stable:
                     action = controller.update(fish_x, band.center, band.width, now)
                     dropout = 0
                 elif dropout < cfg.dropout_grace:
+                    # brief dropout or an untrustworthy (leak) frame -> coast
                     dropout += 1
-                    action = controller.last_action  # coast through a brief dropout
+                    action = controller.last_action
                 mouse.press() if action == HOLD else mouse.release()
             else:
                 mouse.release()
                 controller.reset()
                 dropout = 0
+                widths.clear()
 
             if debug and now - last_log > 0.15:
                 last_log = now
@@ -247,6 +266,12 @@ def _self_test() -> None:
     ci = TrackingController(control_params(Config(invert_control=True)))
     ci.update(300, 250, 80, now=0.0)
     assert ci.update(360, 250, 80, now=0.05) == RELEASE
+
+    # Stability gate: a ballooned band width is rejected; normal jitter passes.
+    assert band_trustworthy(100, 100, 1.6) is True
+    assert band_trustworthy(130, 100, 1.6) is True   # within tolerance
+    assert band_trustworthy(180, 100, 1.6) is False  # leak: 1.8x median
+    assert band_trustworthy(180, 100, 1.0) is True   # disabled
 
     eng = Engagement(Config(engage_frames=2, disengage_frames=3))
     assert eng.update(True) is False  # 1 hit, not yet

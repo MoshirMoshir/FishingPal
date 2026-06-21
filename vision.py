@@ -137,18 +137,59 @@ def row_extent(mask: np.ndarray, min_frac: float = 0.4) -> Optional[Tuple[int, i
     return int(rows.min()), int(rows.max())
 
 
+def find_line_x(mask: np.ndarray, rows: Tuple[int, int], min_pixels: int,
+                solid_frac: float = 0.45, bridge: Optional[int] = None) -> Optional[float]:
+    """Center x of the solid vertical marker line within the bar's rows.
+
+    The line fills most of the bar's height in one place; background leakage of
+    the same color is scattered (few pixels stacked per column). Requiring a tall
+    per-column fill, then anchoring to the most-solid column, locks onto the line
+    and ignores the scatter. Returns None if no solid vertical run is present.
+    """
+    top, bot = rows
+    height = bot - top + 1
+    cover = (mask[top:bot + 1] > 0).sum(axis=0).astype(np.int32)
+    if cover.size == 0:
+        return None
+    peak = int(cover.max())
+    if peak == 0:
+        return None
+    threshold = max(1, int(solid_frac * height), int(0.5 * peak))
+    qual = np.flatnonzero(cover >= threshold)
+    if qual.size == 0:
+        return None
+    if bridge is None:
+        bridge = max(2, mask.shape[1] // 60)
+    splits = np.flatnonzero(np.diff(qual) > bridge)
+    starts = np.concatenate(([0], splits + 1))
+    ends = np.concatenate((splits, [qual.size - 1]))
+    peak_col = int(np.argmax(cover))
+    left = right = None
+    for s, e in zip(starts, ends):  # the cluster holding the most-solid column
+        if int(qual[s]) <= peak_col <= int(qual[e]):
+            left, right = int(qual[s]), int(qual[e])
+            break
+    if left is None:
+        k = int(np.argmax(qual[ends] - qual[starts]))
+        left, right = int(qual[starts[k]]), int(qual[ends[k]])
+    seg = cover[left:right + 1].astype(np.int64)
+    if int(seg.sum()) < min_pixels:
+        return None
+    xs = np.arange(left, right + 1)
+    return float((xs * seg).sum() / seg.sum())
+
+
 def detect(bgr, green_range, fish_range, min_band_pixels, min_fish_pixels,
            track_in_bar: bool = True):
     """Locate the green zone and the marker in a captured region.
 
     Returns ``(band, fish_x, green_mask, fish_mask)``. When ``track_in_bar`` is
-    set, the marker search is restricted to the green bar's own rows, so it locks
-    onto the line *inside* the bar and ignores the fish icon hovering above it.
+    set, the marker is found as the solid vertical line inside the green bar's
+    rows — ignoring the fish icon above it and scattered same-colored background.
     """
     green_mask = color_mask(bgr, *green_range)
     band = find_band(green_mask, min_band_pixels)
     fish_mask = color_mask(bgr, *fish_range)
-    used = fish_mask
     if track_in_bar and band is not None:
         rows = row_extent(green_mask)
         if rows is not None:
@@ -156,7 +197,8 @@ def detect(bgr, green_range, fish_range, min_band_pixels, min_fish_pixels,
             used = fish_mask.copy()
             used[:top] = 0
             used[bot + 1:] = 0
-    return band, find_marker_x(used, min_fish_pixels), green_mask, used
+            return band, find_line_x(fish_mask, rows, min_fish_pixels), green_mask, used
+    return band, find_marker_x(fish_mask, min_fish_pixels), green_mask, fish_mask
 
 
 def locate_bar(
@@ -290,6 +332,18 @@ def _self_test() -> None:
     _, x_icon, _, _ = detect(sc, GREEN, FISH, 150, 8, track_in_bar=False)
     assert x_line is not None and 297 <= x_line <= 305, f"line track off: {x_line}"
     assert x_icon is not None and x_icon > 315, f"expected icon (largest blob): {x_icon}"
+
+    # Scattered same-colored background inside the bar rows must not fool the
+    # line detector — it locks onto the solid vertical run, not the scatter.
+    rng = np.random.default_rng(0)
+    sc2 = np.zeros((120, 500, 3), np.uint8)
+    sc2[:] = (120, 60, 20)
+    cv2.rectangle(sc2, (160, 50), (340, 70), (161, 250, 116), -1)  # green zone rows 50-70
+    cv2.rectangle(sc2, (250, 50), (253, 70), (137, 242, 253), -1)  # solid line at x~251
+    for _ in range(120):  # scattered yellow specks across the bar rows
+        sc2[rng.integers(50, 71), rng.integers(160, 341)] = (137, 242, 253)
+    _, x2, _, _ = detect(sc2, GREEN, FISH, 150, 8, track_in_bar=True)
+    assert x2 is not None and 247 <= x2 <= 256, f"scatter fooled line detector: {x2}"
 
     # locate_bar: pick the fishing bar (has a marker) over a green decoy HUD bar.
     G, Y = (38, 70, 70), (85, 255, 255)
