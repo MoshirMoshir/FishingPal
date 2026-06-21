@@ -287,11 +287,15 @@ def locate_bar(
     if best is None:
         return None
     x, y, w, h = best
-    cx, cy = x + w / 2.0, y + h / 2.0
+    cx = x + w / 2.0
+    # Extend well above the bar so the fish icon (and its gap) is in frame, plus
+    # a little below — so the icon can be detected/sampled, not just the bar.
+    above = max(int(1.2 * h), 24)
+    below = max(int(0.6 * h), 12)
     region_w = min(0.60 * w_img, max(0.35 * w_img, w * 4.0))
-    region_h = min(0.12 * h_img, max(0.04 * h_img, h * 3.0))
+    region_h = min(int(0.30 * h_img), h + above + below)
     left = int(round(_clampf(cx - region_w / 2.0, 0, w_img - region_w)))
-    top = int(round(_clampf(cy - region_h / 2.0, 0, h_img - region_h)))
+    top = int(round(_clampf(y - above, 0, h_img - region_h)))
     return {"left": left, "top": top, "width": int(round(region_w)), "height": int(round(region_h))}
 
 

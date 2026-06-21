@@ -293,7 +293,7 @@ calibrate). Key fields:
 | `band_stability_ratio` | Reject a frame whose green band balloons past this ×median width (a background leak). `<= 1` disables. |
 | `invert_control` | Set `true` if the bot pushes the bar the **wrong way**. |
 | `track_in_bar` | Track the marker **line inside the bar** (default), not the fish icon floating above it. Set `false` to chase the largest yellow blob anywhere. |
-| `require_icon` | Only count a detection when the **fish icon** above the bar is present (filters out false positives like grass while walking). Set `false` if it ever won't engage. |
+| `require_icon` | Only count a detection when the **fish icon** above the bar is present (filters false positives like grass while walking). **Off by default** — only enable it if your `region` includes the strip *above* the bar where the icon sits, or it will never engage. |
 | `focus_title` | Only act while a window with this title is focused (default `Palworld`; empty = always). |
 | `auto_detect` | Only act while a green bar is detected. |
 | `require_marker` | During `--learn`/`--review`, only treat green as the bar if a fish marker is nearby. |

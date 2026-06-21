@@ -39,7 +39,7 @@
   "dropout_grace": 6,
   "band_stability_ratio": 1.6,
   "track_in_bar": true,
-  "require_icon": true,
+  "require_icon": false,
   "min_band_pixels": 150,
   "min_fish_pixels": 12,
   "target_fps": 120,

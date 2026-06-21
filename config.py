@@ -82,9 +82,10 @@ class Config:
     # largest yellow blob anywhere in the region instead.
     track_in_bar: bool = True
     # Require the fish icon above the bar to confirm a real minigame (filters out
-    # false positives like green foliage while walking). Set False if it ever
-    # fails to engage during genuine fishing.
-    require_icon: bool = True
+    # false positives like green foliage while walking). Only enable this once
+    # your `region` includes the strip *above* the bar where the icon sits, or it
+    # will never engage. Off by default.
+    require_icon: bool = False
     # Minimum matching pixels for a detection to count (filters noise).
     min_band_pixels: int = 150
     min_fish_pixels: int = 12
