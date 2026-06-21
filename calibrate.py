@@ -16,12 +16,14 @@ Requires opencv-python (the GUI build, not the headless one).
 from __future__ import annotations
 
 import argparse
+import glob
+import os
 
 import cv2
 import numpy as np
 
 from config import Config
-from vision import annotate, color_mask, find_band, find_marker_x
+from vision import annotate, color_mask, find_band, find_marker_x, locate_bar
 
 CONTROLS = "FishingPal controls"
 PREVIEW = "FishingPal preview"
@@ -80,6 +82,87 @@ def _range_from(samples, hue_pad: int = 4, sv_pad: int = 25):
     hi_clip = np.array([179, 255, 255])
     return (np.clip(lo, 0, hi_clip).astype(int).tolist(),
             np.clip(hi, 0, hi_clip).astype(int).tolist())
+
+
+def _expand_paths(items):
+    """Expand directories into image files; pass through explicit files."""
+    out = []
+    for it in items:
+        if os.path.isdir(it):
+            for ext in ("png", "jpg", "jpeg", "bmp"):
+                out += sorted(glob.glob(os.path.join(it, f"*.{ext}")))
+        else:
+            out.append(it)
+    return out
+
+
+def _hue_gate(hsv_px, h_lo, h_hi, s_min=60, v_min=45):
+    """Vivid pixels whose hue is in a broad UI-color family (green or yellow)."""
+    h, s, v = hsv_px[:, 0], hsv_px[:, 1], hsv_px[:, 2]
+    keep = (h >= h_lo) & (h <= h_hi) & (s >= s_min) & (v >= v_min)
+    return hsv_px[keep]
+
+
+def _sample_located(img, green_rng, fish_rng, cfg, require_marker):
+    """Locate the bar in a full frame and return vivid green/fish HSV samples.
+
+    Samples by *broad hue family + vividness* inside the located bar region (not
+    by the seed range itself), so the learned range can widen to scenes the seed
+    didn't quite cover, without chasing the background. Returns (green, fish) HSV
+    pixel arrays (either may be None), or None if the bar wasn't found.
+    """
+    loc = locate_bar(img, green_rng, fish_rng, require_marker=require_marker,
+                     min_fish_pixels=cfg.min_fish_pixels)
+    if loc is None:
+        return None
+    crop = img[loc["top"]:loc["top"] + loc["height"], loc["left"]:loc["left"] + loc["width"]]
+    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV).reshape(-1, 3)
+    g = _hue_gate(hsv, 38, 98)   # green / teal family
+    f = _hue_gate(hsv, 8, 37)    # yellow / orange family
+    return (g if len(g) else None), (f if len(f) else None)
+
+
+def _learn_from_images(cfg, paths, require_marker, rounds=3):
+    """Learn green/fish HSV ranges from many sample frames (locate -> sample ->
+    refine, repeated). Returns a per-image PASS/PARTIAL/MISS report."""
+    imgs = [(p, cv2.imread(p)) for p in paths]
+    imgs = [(p, i) for p, i in imgs if i is not None]
+    if not imgs:
+        raise SystemExit("no readable images to learn from")
+
+    g_rng, f_rng = (cfg.green.lower, cfg.green.upper), (cfg.fish.lower, cfg.fish.upper)
+    for rnd in range(rounds):
+        greens, fishes, found = [], [], 0
+        for _, img in imgs:
+            res = _sample_located(img, g_rng, f_rng, cfg, require_marker)
+            if res is None:
+                continue
+            found += 1
+            if res[0] is not None:
+                greens.append(res[0])
+            if res[1] is not None:
+                fishes.append(res[1])
+        print(f"  round {rnd + 1}: located bar in {found}/{len(imgs)} samples")
+        if not greens or not fishes:
+            break
+        g_rng, f_rng = _range_from(greens), _range_from(fishes)
+
+    cfg.green.lower, cfg.green.upper = list(g_rng[0]), list(g_rng[1])
+    cfg.fish.lower, cfg.fish.upper = list(f_rng[0]), list(f_rng[1])
+
+    report = []
+    for p, img in imgs:
+        loc = locate_bar(img, g_rng, f_rng, require_marker=require_marker,
+                         min_fish_pixels=cfg.min_fish_pixels)
+        if loc is None:
+            report.append((p, "MISS", None, None))
+            continue
+        crop = img[loc["top"]:loc["top"] + loc["height"], loc["left"]:loc["left"] + loc["width"]]
+        band = find_band(color_mask(crop, *cfg.green.as_tuples()), cfg.min_band_pixels)
+        fx = find_marker_x(color_mask(crop, *cfg.fish.as_tuples()), cfg.min_fish_pixels)
+        status = "OK" if (band is not None and fx is not None) else "PARTIAL"
+        report.append((p, status, band.center if band else None, fx))
+    return report
 
 
 def _sample_calibrate(cfg, image_paths, path) -> None:
@@ -201,6 +284,9 @@ def main() -> None:
     ap.add_argument("--sample", nargs="+", metavar="IMG",
                     help="scene-robust mode: sample the bar/fish colors across one "
                          "or more full-screen screenshots (use different scenes!)")
+    ap.add_argument("--learn", nargs="+", metavar="PATH",
+                    help="no-window training: learn colors from a folder/list of "
+                         "sample frames, then report which it detects")
     ap.add_argument("--config", default=None, help="config path (default config.json)")
     ap.add_argument("--auto", action="store_true",
                     help="no-window mode: auto-find the bar and save config.json")
@@ -208,6 +294,23 @@ def main() -> None:
 
     cfg = Config.load(args.config) if args.config else Config.load()
     origin = (0, 0)  # absolute screen offset of the captured frame
+
+    if args.learn:
+        paths = _expand_paths(args.learn)
+        print(f"Learning colors from {len(paths)} sample(s)...")
+        report = _learn_from_images(cfg, paths, require_marker=cfg.require_marker)
+        ok = sum(1 for _, s, *_ in report if s == "OK")
+        print(f"\ngreen={cfg.green.lower}-{cfg.green.upper}  "
+              f"fish={cfg.fish.lower}-{cfg.fish.upper}")
+        print(f"detected the bar + fish in {ok}/{len(report)} samples:")
+        for p, status, center, fx in report:
+            extra = f"  band={center:.0f} fish={fx:.0f}" if status == "OK" else ""
+            print(f"  [{status:7}] {os.path.basename(p)}{extra}")
+        cfg.save(args.config) if args.config else cfg.save()
+        print("\nSaved learned colors to config.json. Re-run with more samples in "
+              "the failing scenes to improve. (Region unchanged — keep your "
+              "calibrated region, or use `autofish.py --auto-locate`.)")
+        return
 
     if args.sample:
         if not _gui_available():

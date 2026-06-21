@@ -63,27 +63,50 @@ bot can see the bar (it can't read a minimized or background window).
 
 The bar's position and colors depend on your resolution, so calibrate first.
 
-**Recommended — scene-robust sampling (`--sample`):** the bar/fish UI stays the
-same color, but the background changes (ocean vs cave, day vs night) and can leak
-into the masks. Sample the real UI colors across **several scenes** so the ranges
-cover the bar/fish under different lighting, not the background:
+The bar/fish UI is the same color everywhere, but the background changes (ocean
+vs cave, day vs night) and leaks into the masks. The robust fix is to learn the
+UI colors across **several scenes**, not one.
 
-1. Take **full-screen screenshots during fishing in a few different scenes** —
-   e.g. open ocean in daylight, a cave, and night. More variety = more robust.
-2. ```bash
+**Recommended — train on a folder (`--learn`, no clicking):** drop full-screen
+screenshots from different scenes into a folder and let the tool learn:
+
+```bash
+python calibrate.py --learn samples/
+```
+
+It locates the bar in each frame (bootstrapping from your current colors), samples
+the vivid green/fish pixels, refines the ranges over a few passes, and prints a
+per-sample report:
+
+```
+green=[56, 200, 95]-[64, 255, 255]  fish=[20, 180, 90]-[36, 255, 255]
+detected the bar + fish in 7/8 samples:
+  [OK     ] shot1.png  band=498 fish=699
+  [PARTIAL] shot5.png
+  [MISS   ] shot8.png
+```
+
+Add more screenshots of the scenes it marks `PARTIAL`/`MISS` and re-run — it
+improves each round. It's headless (works without the GUI build), and the samples
+can be **any resolution** (it finds the bar by shape/color, not fixed
+coordinates), so the learned colors are resolution-independent. It saves only the
+colors — pair them with a fixed `region` for your play resolution, or run
+`autofish.py --auto-locate` (now much more reliable with the tightened colors).
+
+**Manual per-scene sampling (`--sample`):** the most precise option — you box the
+green zone and fish yourself in each scene:
+
+1. ```bash
    python calibrate.py --sample ocean.png cave.png night.png
    ```
-3. On the first image, drag a **tight** box around the bar (the capture region),
-   Enter. A tight region matters — it keeps background out of view.
-4. For **each** image, box the **green safe zone**, then box the **fish marker**
-   (tight selections; press `c` to skip one). It samples the vivid UI pixels.
-5. Step through the per-scene previews (any key); the green box should hug the
-   zone and the red line sit on the fish in **every** scene. Press a key on the
-   last to save (or `q` to discard).
+2. On the first image, drag a **tight** box around the bar (the capture region).
+3. For **each** image, box the **green safe zone**, then the **fish marker**
+   (press `c` to skip one).
+4. Step through the previews; confirm the green box hugs the zone and the red line
+   sits on the fish in **every** scene, then save.
 
-This derives ranges with a **tight hue** but a **value range wide enough to span
-bright and dark scenes** — exactly what fixes "works in the scene I calibrated,
-misreads elsewhere."
+Both derive a **tight hue** with a **value range wide enough to span bright and
+dark scenes** — exactly what fixes "works where I calibrated, misreads elsewhere."
 
 **Simple — trackbars from one screenshot:**
 1. Take a **full-screen** screenshot during the minigame.
