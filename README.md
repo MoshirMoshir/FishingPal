@@ -117,6 +117,10 @@ with a calibrated `region` for your play resolution.
 python calibrate.py --review samples/
 ```
 
+**Each fix sharpens the rest:** after every correction the colors are recomputed
+and the remaining samples are re-detected with the improved calibration — so you
+typically only hand-fix the first few, then just confirm the rest.
+
 Each shot pops up a labeled view — **top** is the screenshot with what it found
 (a green box on the **GREEN ZONE** you control, a red line on the **FISH**),
 **bottom** is the matched-pixels mask (white = matched). A header says whether the
@@ -208,6 +212,20 @@ naive approach. You can verify/extend the logic headless:
 ```bash
 python controller.py          # closed-loop sim: predictive vs naive
 ```
+
+## Where settings live
+
+Two files:
+- **`calibration.json`** — the trained detection data (green/fish colors,
+  `track_in_bar`, `require_marker`). It's **committed to the repo** because it's
+  resolution-independent and consistent between users, so a fresh clone usually
+  needs no color calibration. The calibrate tools write colors here.
+- **`config.json`** — your machine's `region`, control tuning, and hotkeys.
+  It's gitignored (per-resolution). The calibrate tools that draw a region write
+  it here.
+
+`Config.load` layers code defaults < `calibration.json` < `config.json`. (Pass
+`--config one.json` to a tool to keep everything in a single file instead.)
 
 ## Tuning (`config.json`)
 

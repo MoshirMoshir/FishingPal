@@ -1,9 +1,15 @@
 """Configuration for the FishingPal auto-fisher.
 
-Holds the screen region to watch, the HSV color ranges used to find the green
-"safe zone" and the fish/line marker, and the control tuning. Values are loaded
-from / saved to a JSON file (default: config.json) so the calibrate tool and the
-bot share the same settings.
+Settings live in two files so calibration can be shared while the rest stays
+local:
+
+* ``calibration.json`` — the trained, resolution-independent detection data
+  (colors + tracking flags). Committed to the repo so users inherit it and
+  usually don't need to recalibrate.
+* ``config.json`` — everything else (the screen ``region``, control tuning,
+  hotkeys). Per-machine, so it's gitignored.
+
+``Config.load`` layers code defaults < calibration.json < config.json.
 """
 from __future__ import annotations
 
@@ -12,7 +18,13 @@ import os
 from dataclasses import asdict, dataclass, field
 from typing import List
 
-DEFAULT_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
+_DIR = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_PATH = os.path.join(_DIR, "config.json")
+CALIB_PATH = os.path.join(_DIR, "calibration.json")
+
+# Fields stored in the shared, committed calibration.json (the rest go to
+# config.json). These are resolution-independent, so they travel between users.
+CALIB_FIELDS = ("green", "fish", "track_in_bar", "require_marker")
 
 
 @dataclass
@@ -146,13 +158,29 @@ class Config:
             "quit_hotkey": self.quit_hotkey,
         }
 
+    @staticmethod
+    def _read(path):
+        if path and os.path.exists(path):
+            with open(path, "r", encoding="utf-8") as fh:
+                return json.load(fh)
+        return {}
+
     @classmethod
-    def load(cls, path: str = DEFAULT_PATH) -> "Config":
-        if not os.path.exists(path):
-            return cls()
-        with open(path, "r", encoding="utf-8") as fh:
-            return cls.from_dict(json.load(fh))
+    def load(cls, path: str = DEFAULT_PATH, calib_path: str = CALIB_PATH) -> "Config":
+        # defaults < shared calibration.json < local config.json
+        data = cls._read(calib_path)
+        data.update(cls._read(path))
+        return cls.from_dict(data)
 
     def save(self, path: str = DEFAULT_PATH) -> None:
+        """Write the local settings (everything except the shared calibration)."""
+        data = {k: v for k, v in self.to_dict().items() if k not in CALIB_FIELDS}
         with open(path, "w", encoding="utf-8") as fh:
-            json.dump(self.to_dict(), fh, indent=2)
+            json.dump(data, fh, indent=2)
+
+    def save_calibration(self, path: str = CALIB_PATH) -> None:
+        """Write the shared, committed calibration (colors + tracking flags)."""
+        full = self.to_dict()
+        data = {k: full[k] for k in CALIB_FIELDS}
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2)

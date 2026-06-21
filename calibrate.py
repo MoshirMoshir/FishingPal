@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import json
 import os
 
 import cv2
@@ -24,6 +25,20 @@ import numpy as np
 
 from config import Config
 from vision import annotate, color_mask, detect, find_band, find_marker_x, locate_bar
+
+
+def _persist(cfg, path, colors=False, region=False):
+    """Save settings. With an explicit --config path, write one combined file;
+    otherwise split shared colors into calibration.json and local settings into
+    config.json."""
+    if path:
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(cfg.to_dict(), fh, indent=2)
+        return
+    if colors:
+        cfg.save_calibration()
+    if region:
+        cfg.save()
 
 CONTROLS = "FishingPal controls"
 PREVIEW = "FishingPal preview"
@@ -312,20 +327,22 @@ def _review_calibrate(cfg, image_paths, path):
     g0 = (cfg.green.lower, cfg.green.upper)
     f0 = (cfg.fish.lower, cfg.fish.upper)
     green_s, fish_s = [], []
+    g_cur, f_cur = g0, f0  # colors tighten as we go, helping the later samples
     accepted = corrected = skipped = 0
 
     print("For each shot: the GREEN box is the zone it found, the RED line is the "
-          "fish.\nConfirm it (Y), fix it by hand (N), skip (S), or stop (Q).")
+          "fish.\nConfirm it (Y), fix it by hand (N), skip (S), or stop (Q). "
+          "Each fix sharpens the rest.")
     for idx, (p, img) in enumerate(frames):
         tag = f"[{idx + 1}/{len(frames)}] {os.path.basename(p)}"
-        loc = locate_bar(img, g0, f0, require_marker=cfg.require_marker,
+        loc = locate_bar(img, g_cur, f_cur, require_marker=cfg.require_marker,
                          min_fish_pixels=cfg.min_fish_pixels)
         choice = "n"
         crop = gm = fm = None
         if loc is not None:
             crop = img[loc["top"]:loc["top"] + loc["height"],
                        loc["left"]:loc["left"] + loc["width"]]
-            band, fx, gm, fm = detect(crop, g0, f0, cfg.min_band_pixels,
+            band, fx, gm, fm = detect(crop, g_cur, f_cur, cfg.min_band_pixels,
                                       cfg.min_fish_pixels, cfg.track_in_bar)
             key = _show(_detection_view(crop, band, fx, gm, fm, tag,
                                         "Correct?   Y = yes   N = fix it   S = skip   Q = stop"))
@@ -352,15 +369,22 @@ def _review_calibrate(cfg, image_paths, path):
         else:
             skipped += 1
 
+        # Re-tighten the colors from everything gathered so far, so the next
+        # samples are detected with the improved calibration.
+        if green_s:
+            g_cur = _range_from(green_s)
+        if fish_s:
+            f_cur = _range_from(fish_s)
+
     if green_s:
-        cfg.green.lower, cfg.green.upper = _range_from(green_s)
+        cfg.green.lower, cfg.green.upper = list(g_cur[0]), list(g_cur[1])
     if fish_s:
-        cfg.fish.lower, cfg.fish.upper = _range_from(fish_s)
+        cfg.fish.lower, cfg.fish.upper = list(f_cur[0]), list(f_cur[1])
     print(f"\naccepted={accepted}  corrected={corrected}  skipped={skipped}")
     print(f"green={cfg.green.lower}-{cfg.green.upper}  fish={cfg.fish.lower}-{cfg.fish.upper}")
     if green_s or fish_s:
-        cfg.save(path) if path else cfg.save()
-        print("Saved config.json.")
+        _persist(cfg, path, colors=True)
+        print("Saved calibration.")
     else:
         print("Nothing sampled; config unchanged.")
 
@@ -413,8 +437,8 @@ def _sample_calibrate(cfg, image_paths, path) -> None:
         cv2.destroyWindow(f"preview: {p}")
 
     if save:
-        cfg.save(path) if path else cfg.save()
-        print("Saved config.json.")
+        _persist(cfg, path, colors=True, region=True)
+        print("Saved calibration + region.")
     else:
         print("Quit without saving (press q skips save).")
 
@@ -471,8 +495,8 @@ def _auto_calibrate(cfg, frame, origin, live, path) -> None:
         r = region
         crop = frame[r["top"]:r["top"] + r["height"], r["left"]:r["left"] + r["width"]]
     _report_detection(crop, cfg)
-    cfg.save(path) if path else cfg.save()
-    print("Saved config.json. Run `python autofish.py --debug` and sanity-check the readout.")
+    _persist(cfg, path, colors=True, region=True)
+    print("Saved. Run `python autofish.py --debug` and sanity-check the readout.")
 
 
 def main() -> None:
@@ -516,8 +540,8 @@ def main() -> None:
             else:
                 raise SystemExit(f"--hex name must be 'green' or 'fish', got '{name}'")
             print(f"{name}: {value} -> HSV{hex_to_hsv(value)}  range {lo}-{hi}")
-        cfg.save(args.config) if args.config else cfg.save()
-        print("Saved colors to config.json.")
+        _persist(cfg, args.config, colors=True)
+        print("Saved colors to calibration.json.")
         return
 
     if args.learn:
@@ -531,10 +555,10 @@ def main() -> None:
         for p, status, center, fx in report:
             extra = f"  band={center:.0f} fish={fx:.0f}" if status == "OK" else ""
             print(f"  [{status:7}] {os.path.basename(p)}{extra}")
-        cfg.save(args.config) if args.config else cfg.save()
-        print("\nSaved learned colors to config.json. For PARTIAL/MISS samples, run "
-              "`calibrate.py --review <those images>` to hand-fix them. (Colors only "
-              "— your `region` is unchanged.)")
+        _persist(cfg, args.config, colors=True)
+        print("\nSaved learned colors to calibration.json. For PARTIAL/MISS samples, "
+              "run `calibrate.py --review <those images>` to hand-fix them. (Colors "
+              "only — your `region` is unchanged.)")
         return
 
     if args.sample:
@@ -628,7 +652,7 @@ def main() -> None:
         if key == ord("s"):
             cfg.green.lower, cfg.green.upper = g_lo, g_hi
             cfg.fish.lower, cfg.fish.upper = f_lo, f_hi
-            cfg.save(args.config) if args.config else cfg.save()
+            _persist(cfg, args.config, colors=True, region=True)
             print(f"Saved region={cfg.region} green={g_lo}-{g_hi} fish={f_lo}-{f_hi}")
 
     cv2.destroyAllWindows()
