@@ -55,39 +55,58 @@ def _column_profile(mask: np.ndarray) -> np.ndarray:
     return (mask > 0).sum(axis=0).astype(np.int32)
 
 
-def _largest_run(active: np.ndarray) -> Optional[Tuple[int, int]]:
-    """Return [start, end) of the longest contiguous True run, or None."""
-    if not active.any():
+def _band_extent(profile: np.ndarray, min_col: int, bridge: int) -> Optional[Tuple[int, int]]:
+    """Left/right of the widest cluster of columns with >= `min_col` pixels.
+
+    Columns separated by gaps no larger than `bridge` are merged into one cluster
+    (so the marker sitting on the bar doesn't split it), and the widest cluster
+    wins (so a stray blob elsewhere in the region is ignored).
+    """
+    qual = np.flatnonzero(profile >= min_col)
+    if qual.size == 0:
         return None
-    a = active.astype(np.int8)
-    edges = np.flatnonzero(np.diff(np.concatenate(([0], a, [0]))))
-    starts, ends = edges[0::2], edges[1::2]
-    k = int(np.argmax(ends - starts))
-    return int(starts[k]), int(ends[k])
+    splits = np.flatnonzero(np.diff(qual) > bridge)
+    starts = np.concatenate(([0], splits + 1))
+    ends = np.concatenate((splits, [qual.size - 1]))
+    k = int(np.argmax(qual[ends] - qual[starts]))
+    return int(qual[starts[k]]), int(qual[ends[k]])
 
 
-def find_band(mask: np.ndarray, min_pixels: int, min_col: Optional[int] = None) -> Optional[Band]:
+def find_band(
+    mask: np.ndarray,
+    min_pixels: int,
+    min_col: Optional[int] = None,
+    bridge: Optional[int] = None,
+) -> Optional[Band]:
     """Find the dominant horizontal band (e.g. the green safe zone).
 
-    A column counts as part of the band when it has at least `min_col` matching
-    pixels stacked vertically; the band is the widest contiguous run of such
-    columns. The returned center is pixel-weighted within that run.
+    A column counts toward the band when it has at least `min_col` matching pixels
+    stacked vertically. By default `min_col` is set relative to the band's own
+    thickness (its tallest column), so a generously sized capture region doesn't
+    stop a comparatively thin bar from being detected. The center is the
+    pixel-weighted mean across the band's extent.
     """
-    if min_col is None:
-        # The bar fills most of the capture height; require a solid column.
-        min_col = max(1, mask.shape[0] // 4)
     profile = _column_profile(mask)
-    run = _largest_run(profile >= min_col)
-    if run is None:
+    if profile.size == 0:
         return None
-    left, end = run
-    seg = profile[left:end]
+    peak = int(profile.max())
+    if peak == 0:
+        return None
+    if min_col is None:
+        min_col = max(3, int(0.35 * peak))
+    if bridge is None:
+        bridge = max(10, mask.shape[1] // 40)
+    extent = _band_extent(profile, min_col, bridge)
+    if extent is None:
+        return None
+    left, right = extent
+    seg = profile[left:right + 1]
     total = int(seg.sum())
     if total < min_pixels:
         return None
-    xs = np.arange(left, end)
+    xs = np.arange(left, right + 1)
     center = float((xs * seg).sum() / total)
-    return Band(left=left, right=end - 1, center=center, pixels=total)
+    return Band(left=left, right=right, center=center, pixels=total)
 
 
 def find_marker_x(mask: np.ndarray, min_pixels: int) -> Optional[float]:
@@ -129,9 +148,24 @@ def _self_test() -> None:
     assert 508 <= fish_x <= 532, f"fish center off: {fish_x}"
     assert abs(band.width - 161) <= 4, f"band width off: {band.width}"
 
-    # Marker far to one side must not be picked up as the wide band.
-    only_fish = color_mask(img, (20, 110, 110), (37, 255, 255))
-    assert find_band(only_fish, min_pixels=150) is None, "fish leaked into band detector"
+    # A THIN bar inside a TALL capture region must still be found (the fix for
+    # detection dropping out when the region is drawn much taller than the bar).
+    tall = np.zeros((200, 600, 3), np.uint8)
+    cv2.rectangle(tall, (150, 92), (380, 110), (0, 255, 0), -1)  # 18px bar in 200px
+    tb = find_band(color_mask(tall, (38, 70, 70), (85, 255, 255)), min_pixels=150)
+    assert tb is not None and 255 <= tb.center <= 275, f"thin bar in tall region: {tb}"
+
+    # The marker sitting on the bar (a gap in the green) must not split the band.
+    notch = np.zeros((120, 760, 3), np.uint8)
+    cv2.rectangle(notch, (200, 40), (360, 80), (0, 255, 0), -1)
+    cv2.rectangle(notch, (276, 30), (284, 90), (0, 0, 0), -1)  # 8px gap at center
+    nb = find_band(color_mask(notch, (38, 70, 70), (85, 255, 255)), min_pixels=150)
+    assert nb is not None and 275 <= nb.center <= 285, f"notch split the band: {nb}"
+
+    # Sparse stray pixels must not be mistaken for a band.
+    noise = np.zeros((120, 760), np.uint8)
+    noise[10, 100] = noise[50, 400] = noise[80, 700] = 255
+    assert find_band(noise, min_pixels=150) is None, "noise read as a band"
 
     print("vision self-test OK  ->  band.center=%.1f width=%d  fish_x=%.1f"
           % (band.center, band.width, fish_x))

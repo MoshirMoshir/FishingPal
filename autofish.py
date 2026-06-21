@@ -149,6 +149,7 @@ def run(cfg: Config, debug: bool = False) -> None:
     frame_time = 1.0 / max(1, cfg.target_fps)
     last_log = 0.0
     dropout = 0
+    prev_engaged = False
 
     try:
         while not state["quit"]:
@@ -162,6 +163,13 @@ def run(cfg: Config, debug: bool = False) -> None:
 
             minigame_active = band is not None and fish_x is not None
             engaged = engagement.update(minigame_active) if cfg.auto_detect else True
+
+            if engaged and not prev_engaged:
+                print("[FishingPal] minigame detected -> "
+                      + ("controlling" if state["armed"] else "press F6 to arm"))
+            elif prev_engaged and not engaged:
+                print("[FishingPal] minigame ended -> released")
+            prev_engaged = engaged
 
             action = None
             if state["armed"] and engaged:
