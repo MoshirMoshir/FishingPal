@@ -67,6 +67,21 @@ The bar/fish UI is the same color everywhere, but the background changes (ocean
 vs cave, day vs night) and leaks into the masks. The robust fix is to learn the
 UI colors across **several scenes**, not one.
 
+> The built-in defaults already target the Palworld colors — green bar `#74faa1`
+> and fish/line `#fdf289`. The bot also assumes the minigame sits in the
+> **upper-center** of the screen (used to reject other HUD when auto-locating).
+
+**Fastest — set colors from hex (`--hex`):** if you know the UI colors, skip the
+screenshots entirely:
+
+```bash
+python calibrate.py --hex green=#74faa1 fish=#fdf289
+```
+
+This writes ranges centered on those colors, widened in saturation/value to
+tolerate lighting. Great starting point; use `--learn` below to refine across
+scenes if needed.
+
 **Recommended — train on a folder (`--learn`, no clicking):** drop full-screen
 screenshots from different scenes into a folder and let the tool learn:
 

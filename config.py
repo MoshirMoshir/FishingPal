@@ -35,13 +35,15 @@ class Config:
     )
 
     # Color of the green "safe zone" you control with the mouse button.
+    # Default centered on the Palworld bar color #74faa1 (HSV ~70,137,250),
+    # widened in S/V to tolerate lighting/scene changes.
     green: ColorRange = field(
-        default_factory=lambda: ColorRange([38, 70, 70], [85, 255, 255])
+        default_factory=lambda: ColorRange([56, 52, 115], [84, 255, 255])
     )
     # Color of the fish / line marker you must keep inside the green zone.
-    # Default targets the yellow fish icon.
+    # Default centered on the marker color #fdf289 (HSV ~27,117,253).
     fish: ColorRange = field(
-        default_factory=lambda: ColorRange([20, 110, 110], [37, 255, 255])
+        default_factory=lambda: ColorRange([13, 45, 118], [41, 255, 255])
     )
 
     # --- Control tuning (predictive tracking controller) ----------------

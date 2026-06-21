@@ -84,6 +84,23 @@ def _range_from(samples, hue_pad: int = 4, sv_pad: int = 25):
             np.clip(hi, 0, hi_clip).astype(int).tolist())
 
 
+def hex_to_hsv(hex_str: str):
+    """Convert '#rrggbb' (or 'rrggbb') to an OpenCV HSV triple."""
+    hs = hex_str.lstrip("#")
+    r, g, b = int(hs[0:2], 16), int(hs[2:4], 16), int(hs[4:6], 16)
+    h, s, v = cv2.cvtColor(np.uint8([[[b, g, r]]]), cv2.COLOR_BGR2HSV)[0, 0]
+    return int(h), int(s), int(v)
+
+
+def hsv_range_from_hex(hex_str: str, h_tol=14, s_tol=85, v_tol=135,
+                       s_floor=45, v_floor=110):
+    """HSV lower/upper bounds around a hex color, widened in S/V for lighting."""
+    h, s, v = hex_to_hsv(hex_str)
+    lo = [max(0, h - h_tol), max(s_floor, s - s_tol), max(v_floor, v - v_tol)]
+    hi = [min(179, h + h_tol), 255, 255]
+    return lo, hi
+
+
 def _expand_paths(items):
     """Expand directories into image files; pass through explicit files."""
     out = []
@@ -287,6 +304,8 @@ def main() -> None:
     ap.add_argument("--learn", nargs="+", metavar="PATH",
                     help="no-window training: learn colors from a folder/list of "
                          "sample frames, then report which it detects")
+    ap.add_argument("--hex", nargs="+", metavar="NAME=HEX", dest="hexes",
+                    help="set colors directly, e.g. --hex green=#74faa1 fish=#fdf289")
     ap.add_argument("--config", default=None, help="config path (default config.json)")
     ap.add_argument("--auto", action="store_true",
                     help="no-window mode: auto-find the bar and save config.json")
@@ -294,6 +313,21 @@ def main() -> None:
 
     cfg = Config.load(args.config) if args.config else Config.load()
     origin = (0, 0)  # absolute screen offset of the captured frame
+
+    if args.hexes:
+        for item in args.hexes:
+            name, _, value = item.partition("=")
+            lo, hi = hsv_range_from_hex(value)
+            if name == "green":
+                cfg.green.lower, cfg.green.upper = lo, hi
+            elif name == "fish":
+                cfg.fish.lower, cfg.fish.upper = lo, hi
+            else:
+                raise SystemExit(f"--hex name must be 'green' or 'fish', got '{name}'")
+            print(f"{name}: {value} -> HSV{hex_to_hsv(value)}  range {lo}-{hi}")
+        cfg.save(args.config) if args.config else cfg.save()
+        print("Saved colors to config.json.")
+        return
 
     if args.learn:
         paths = _expand_paths(args.learn)

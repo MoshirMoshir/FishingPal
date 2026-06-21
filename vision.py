@@ -149,14 +149,19 @@ def locate_bar(
     min_aspect: float = 3.0,
     require_marker: bool = True,
     min_fish_pixels: int = 12,
+    y_max_frac: float = 0.65,
+    x_lo_frac: float = 0.10,
+    x_hi_frac: float = 0.90,
 ) -> Optional[dict]:
     """Find the fishing bar anywhere in a full-screen frame.
 
     Scans for a wide, thin, horizontal green region (optionally requiring the
     yellow marker nearby, to reject other green HUD), then returns a capture
     `region` (region-local pixels) generously sized around it so the moving safe
-    zone and roaming fish stay in frame. Thresholds are fractions of the frame,
-    so this is resolution / aspect-ratio independent. Returns None if not found.
+    zone and roaming fish stay in frame. The bar is expected in the upper-center
+    of the screen, so candidates lower than `y_max_frac` or off to the horizontal
+    edges are ignored. Thresholds are fractions of the frame, so this is
+    resolution / aspect-ratio independent. Returns None if not found.
     """
     h_img, w_img = bgr.shape[:2]
     green = color_mask(bgr, *green_range)
@@ -175,6 +180,9 @@ def locate_bar(
             continue
         if w / float(h) < min_aspect:
             continue
+        cx, cy = x + w / 2.0, y + h / 2.0
+        if cy > y_max_frac * h_img or not (x_lo_frac * w_img <= cx <= x_hi_frac * w_img):
+            continue  # bar lives in the upper-center; ignore HUD elsewhere
         if require_marker:
             # The marker roams the whole track, so look in a wide neighborhood
             # around the green zone, not just within it.
