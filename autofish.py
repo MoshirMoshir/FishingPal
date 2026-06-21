@@ -116,17 +116,26 @@ class Engagement:
                 self.engaged = False
         return self.engaged
 
+    def force(self, engaged: bool = True) -> None:
+        """Set the engaged state directly (after an auto-locate confirmation)."""
+        self.engaged = engaged
+        self._hits = self.cfg.engage_frames if engaged else 0
+        self._misses = 0
+
 
 def run(cfg: Config, debug: bool = False) -> None:
     import keyboard  # lazy: needs OS hooks, only required for live run
 
-    from vision import ScreenGrabber, color_mask, find_band, find_marker_x
+    from vision import Screen, color_mask, find_band, find_marker_x, locate_bar
 
-    grabber = ScreenGrabber(cfg.region)
+    screen = Screen()
+    mon = screen.monitor
     mouse = MouseButton()
     engagement = Engagement(cfg)
     controller = TrackingController(control_params(cfg))
 
+    # Fixed calibrated region, or None to auto-locate the bar each catch.
+    region = None if cfg.auto_locate else dict(cfg.region)
     state = {"armed": False, "quit": False}
 
     def toggle_armed():
@@ -143,19 +152,53 @@ def run(cfg: Config, debug: bool = False) -> None:
 
     print("FishingPal ready.  Input backend:", mouse.name)
     print(f"  {cfg.arm_hotkey.upper()} = arm/disarm    {cfg.quit_hotkey.upper()} = quit")
-    print("  Auto-detect:", "ON" if cfg.auto_detect else "OFF (acts whenever armed)")
+    print("  Mode:", "AUTO-LOCATE (finds the bar on screen)" if cfg.auto_locate
+          else f"fixed region {cfg.region}")
     print("Switch to Palworld, start fishing, and press the arm key.\n")
 
     frame_time = 1.0 / max(1, cfg.target_fps)
-    last_log = 0.0
+    acquire_interval = 0.1
+    last_log = last_acquire = 0.0
     dropout = 0
     prev_engaged = False
 
     try:
         while not state["quit"]:
             now = time.perf_counter()
-            bgr = grabber.grab()
 
+            # Idle while disarmed (and forget any auto-located region).
+            if not state["armed"]:
+                mouse.release()
+                controller.reset()
+                dropout = 0
+                prev_engaged = False
+                if cfg.auto_locate:
+                    region = None
+                time.sleep(frame_time)
+                continue
+
+            # ACQUIRE: scan the full screen for the bar (auto-locate only).
+            if region is None:
+                mouse.release()
+                if now - last_acquire >= acquire_interval:
+                    last_acquire = now
+                    loc = locate_bar(
+                        screen.grab(mon), cfg.green.as_tuples(), cfg.fish.as_tuples(),
+                        require_marker=cfg.require_marker, min_fish_pixels=cfg.min_fish_pixels)
+                    if loc:
+                        region = {"left": loc["left"] + mon["left"],
+                                  "top": loc["top"] + mon["top"],
+                                  "width": loc["width"], "height": loc["height"]}
+                        engagement.force(True)
+                        controller.reset()
+                        dropout = 0
+                        prev_engaged = True
+                        print(f"[FishingPal] bar located {region} -> controlling")
+                time.sleep(frame_time)
+                continue
+
+            # LOCK: capture the region and run the controller.
+            bgr = screen.grab(region)
             green = color_mask(bgr, *cfg.green.as_tuples())
             fish = color_mask(bgr, *cfg.fish.as_tuples())
             band = find_band(green, cfg.min_band_pixels)
@@ -164,15 +207,15 @@ def run(cfg: Config, debug: bool = False) -> None:
             minigame_active = band is not None and fish_x is not None
             engaged = engagement.update(minigame_active) if cfg.auto_detect else True
 
-            if engaged and not prev_engaged:
-                print("[FishingPal] minigame detected -> "
-                      + ("controlling" if state["armed"] else "press F6 to arm"))
+            if engaged and not prev_engaged and not cfg.auto_locate:
+                print("[FishingPal] minigame detected -> controlling")
             elif prev_engaged and not engaged:
-                print("[FishingPal] minigame ended -> released")
+                print("[FishingPal] minigame ended -> "
+                      + ("re-acquiring" if cfg.auto_locate else "released"))
             prev_engaged = engaged
 
             action = None
-            if state["armed"] and engaged:
+            if engaged:
                 if minigame_active:
                     action = controller.update(fish_x, band.center, band.width, now)
                     dropout = 0
@@ -184,6 +227,8 @@ def run(cfg: Config, debug: bool = False) -> None:
                 mouse.release()
                 controller.reset()
                 dropout = 0
+                if cfg.auto_locate:  # bar gone -> re-acquire on the next catch
+                    region = None
 
             if debug and now - last_log > 0.15:
                 last_log = now
@@ -236,6 +281,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Palworld auto-fisher")
     parser.add_argument("--config", default=None, help="path to config.json")
     parser.add_argument("--debug", action="store_true", help="print live detection")
+    parser.add_argument("--auto-locate", action="store_true",
+                        help="find the bar on screen automatically (ignore region)")
     parser.add_argument("--self-test", action="store_true", help="test logic and exit")
     args = parser.parse_args()
 
@@ -244,6 +291,8 @@ def main() -> None:
         return
 
     cfg = Config.load(args.config) if args.config else Config.load()
+    if args.auto_locate:
+        cfg.auto_locate = True
     try:
         run(cfg, debug=args.debug)
     except KeyboardInterrupt:

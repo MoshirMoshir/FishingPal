@@ -75,6 +75,13 @@ class Config:
     engage_frames: int = 2
     disengage_frames: int = 6
 
+    # --- Auto-locate (self-calibrating region) --------------------------
+    # When True, ignore `region` and find the bar anywhere on screen each catch.
+    # Resolution/aspect independent; needs the green/fish colors to roughly match.
+    auto_locate: bool = False
+    # Require the fish marker near a green band to accept it (rejects other HUD).
+    require_marker: bool = True
+
     # --- Hotkeys --------------------------------------------------------
     arm_hotkey: str = "f6"
     quit_hotkey: str = "f8"
@@ -104,6 +111,8 @@ class Config:
             auto_detect=bool(data.get("auto_detect", defaults.auto_detect)),
             engage_frames=int(data.get("engage_frames", defaults.engage_frames)),
             disengage_frames=int(data.get("disengage_frames", defaults.disengage_frames)),
+            auto_locate=bool(data.get("auto_locate", defaults.auto_locate)),
+            require_marker=bool(data.get("require_marker", defaults.require_marker)),
             arm_hotkey=str(data.get("arm_hotkey", defaults.arm_hotkey)),
             quit_hotkey=str(data.get("quit_hotkey", defaults.quit_hotkey)),
         )
@@ -128,6 +137,8 @@ class Config:
             "auto_detect": self.auto_detect,
             "engage_frames": self.engage_frames,
             "disengage_frames": self.disengage_frames,
+            "auto_locate": self.auto_locate,
+            "require_marker": self.require_marker,
             "arm_hotkey": self.arm_hotkey,
             "quit_hotkey": self.quit_hotkey,
         }

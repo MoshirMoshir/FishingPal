@@ -41,6 +41,20 @@ class ScreenGrabber:
         return cv2.cvtColor(raw, cv2.COLOR_BGRA2BGR)
 
 
+class Screen:
+    """Capture any rectangle on demand; exposes the primary monitor geometry."""
+
+    def __init__(self):
+        import mss
+
+        self._sct = mss.mss()
+        self.monitor = self._sct.monitors[1]  # primary monitor (absolute coords)
+
+    def grab(self, region: dict) -> np.ndarray:
+        raw = np.asarray(self._sct.grab(region))  # BGRA
+        return cv2.cvtColor(raw, cv2.COLOR_BGRA2BGR)
+
+
 def color_mask(bgr: np.ndarray, lower, upper) -> np.ndarray:
     """Binary mask of pixels whose HSV falls in [lower, upper]."""
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
@@ -119,6 +133,69 @@ def find_marker_x(mask: np.ndarray, min_pixels: int) -> Optional[float]:
     return float((xs * profile).sum() / total)
 
 
+def locate_bar(
+    bgr: np.ndarray,
+    green_range,
+    fish_range,
+    *,
+    min_w_frac: float = 0.06,
+    max_h_frac: float = 0.08,
+    min_aspect: float = 3.0,
+    require_marker: bool = True,
+    min_fish_pixels: int = 12,
+) -> Optional[dict]:
+    """Find the fishing bar anywhere in a full-screen frame.
+
+    Scans for a wide, thin, horizontal green region (optionally requiring the
+    yellow marker nearby, to reject other green HUD), then returns a capture
+    `region` (region-local pixels) generously sized around it so the moving safe
+    zone and roaming fish stay in frame. Thresholds are fractions of the frame,
+    so this is resolution / aspect-ratio independent. Returns None if not found.
+    """
+    h_img, w_img = bgr.shape[:2]
+    green = color_mask(bgr, *green_range)
+    # Bridge the gap the marker punches in the bar so it stays one component.
+    kx = max(5, w_img // 80)
+    green = cv2.morphologyEx(green, cv2.MORPH_CLOSE,
+                             cv2.getStructuringElement(cv2.MORPH_RECT, (kx, 1)))
+    n, _, stats, _ = cv2.connectedComponentsWithStats(green, 8)
+    fish = color_mask(bgr, *fish_range) if require_marker else None
+
+    best = None
+    for i in range(1, n):
+        x, y, w, h = (int(stats[i, cv2.CC_STAT_LEFT]), int(stats[i, cv2.CC_STAT_TOP]),
+                      int(stats[i, cv2.CC_STAT_WIDTH]), int(stats[i, cv2.CC_STAT_HEIGHT]))
+        if w < min_w_frac * w_img or h == 0 or h > max_h_frac * h_img:
+            continue
+        if w / float(h) < min_aspect:
+            continue
+        if require_marker:
+            # The marker roams the whole track, so look in a wide neighborhood
+            # around the green zone, not just within it.
+            margin = int(max(w, 0.12 * w_img))
+            y0, y1 = max(0, y - h), min(h_img, y + 2 * h)
+            x0, x1 = max(0, x - margin), min(w_img, x + w + margin)
+            if int((fish[y0:y1, x0:x1] > 0).sum()) < min_fish_pixels:
+                continue
+        if best is None or w > best[2]:  # widest candidate wins
+            best = (x, y, w, h)
+
+    if best is None:
+        return None
+    x, y, w, h = best
+    cx, cy = x + w / 2.0, y + h / 2.0
+    region_w = min(0.60 * w_img, max(0.35 * w_img, w * 4.0))
+    region_h = min(0.12 * h_img, max(0.04 * h_img, h * 3.0))
+    left = int(round(_clampf(cx - region_w / 2.0, 0, w_img - region_w)))
+    top = int(round(_clampf(cy - region_h / 2.0, 0, h_img - region_h)))
+    return {"left": left, "top": top, "width": int(round(region_w)), "height": int(round(region_h))}
+
+
+def _clampf(v: float, lo: float, hi: float) -> float:
+    return lo if v < lo else hi if v > hi else v
+
+
+
 def annotate(bgr: np.ndarray, band: Optional[Band], fish_x: Optional[float]) -> np.ndarray:
     """Draw detection overlays (used by the calibrate tool)."""
     out = bgr.copy()
@@ -167,8 +244,26 @@ def _self_test() -> None:
     noise[10, 100] = noise[50, 400] = noise[80, 700] = 255
     assert find_band(noise, min_pixels=150) is None, "noise read as a band"
 
-    print("vision self-test OK  ->  band.center=%.1f width=%d  fish_x=%.1f"
-          % (band.center, band.width, fish_x))
+    # locate_bar: pick the fishing bar (has a marker) over a green decoy HUD bar.
+    G, Y = (38, 70, 70), (85, 255, 255)
+    F = (20, 110, 110), (37, 255, 255)
+    screen = np.zeros((1080, 1920, 3), np.uint8)
+    screen[:] = (120, 60, 20)
+    cv2.rectangle(screen, (760, 100), (1010, 120), (0, 255, 0), -1)   # the bar (zone)
+    cv2.circle(screen, (1180, 110), 9, (0, 255, 255), -1)            # the fish marker
+    cv2.rectangle(screen, (60, 1000), (360, 1012), (0, 255, 0), -1)   # green decoy, no marker
+    region = locate_bar(screen, (G, Y), F)
+    assert region is not None, "fishing bar not located"
+    assert region["top"] < 300 and 760 >= region["left"], f"located wrong area: {region}"
+    assert region["left"] <= 1180 <= region["left"] + region["width"], "fish not inside region"
+    assert region["left"] <= 885 and 885 <= region["left"] + region["width"], "zone not inside region"
+    # Without any marker on screen, marker-required search finds nothing.
+    bare = np.zeros((1080, 1920, 3), np.uint8)
+    cv2.rectangle(bare, (760, 100), (1010, 120), (0, 255, 0), -1)
+    assert locate_bar(bare, (G, Y), F) is None, "located a bar with no marker"
+
+    print("vision self-test OK  ->  band.center=%.1f width=%d  fish_x=%.1f  located=%s"
+          % (band.center, band.width, fish_x, region))
 
 
 if __name__ == "__main__":
