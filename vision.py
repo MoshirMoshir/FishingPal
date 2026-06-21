@@ -179,13 +179,35 @@ def find_line_x(mask: np.ndarray, rows: Tuple[int, int], min_pixels: int,
     return float((xs * seg).sum() / seg.sum())
 
 
+def find_icon_x(fish_mask: np.ndarray, bar_rows: Tuple[int, int], min_pixels: int,
+                min_width: int = 12) -> Optional[float]:
+    """Center x of the fish icon hovering just above the bar.
+
+    The icon is a wide (~100px) solid shape of the marker color sitting above the
+    bar, centered on the line. Searching the band of rows just above the bar for
+    the widest horizontal cluster finds it — a big, distinctive landmark that the
+    thin line and scattered background can't fake. Returns None if absent.
+    """
+    top, bot = bar_rows
+    search = max(20, int(0.6 * (bot - top + 1)))
+    icon_top = max(0, top - search)
+    if icon_top >= top:
+        return None
+    band = find_band(fish_mask[icon_top:top], min_pixels)
+    if band is None or band.width < max(min_width, fish_mask.shape[1] // 16):
+        return None
+    return band.center
+
+
 def detect(bgr, green_range, fish_range, min_band_pixels, min_fish_pixels,
-           track_in_bar: bool = True):
+           track_in_bar: bool = True, require_icon: bool = False):
     """Locate the green zone and the marker in a captured region.
 
-    Returns ``(band, fish_x, green_mask, fish_mask)``. When ``track_in_bar`` is
-    set, the marker is found as the solid vertical line inside the green bar's
-    rows — ignoring the fish icon above it and scattered same-colored background.
+    Returns ``(band, fish_x, green_mask, fish_mask)``. With ``track_in_bar`` the
+    marker is the solid vertical line inside the bar's rows, falling back to the
+    fish icon above the bar when the line can't be read. With ``require_icon`` a
+    detection only counts when that icon is present — a strong filter against
+    false positives (e.g. green foliage while walking).
     """
     green_mask = color_mask(bgr, *green_range)
     band = find_band(green_mask, min_band_pixels)
@@ -194,10 +216,16 @@ def detect(bgr, green_range, fish_range, min_band_pixels, min_fish_pixels,
         rows = row_extent(green_mask)
         if rows is not None:
             top, bot = rows
+            line_x = find_line_x(fish_mask, rows, min_fish_pixels)
+            icon_x = find_icon_x(fish_mask, rows, min_fish_pixels)
+            fish_x = line_x if line_x is not None else icon_x
+            if require_icon and icon_x is None:
+                fish_x = None
+            search = max(20, int(0.6 * (bot - top + 1)))
             used = fish_mask.copy()
-            used[:top] = 0
+            used[:max(0, top - search)] = 0
             used[bot + 1:] = 0
-            return band, find_line_x(fish_mask, rows, min_fish_pixels), green_mask, used
+            return band, fish_x, green_mask, used
     return band, find_marker_x(fish_mask, min_fish_pixels), green_mask, fish_mask
 
 
@@ -344,6 +372,26 @@ def _self_test() -> None:
         sc2[rng.integers(50, 71), rng.integers(160, 341)] = (137, 242, 253)
     _, x2, _, _ = detect(sc2, GREEN, FISH, 150, 8, track_in_bar=True)
     assert x2 is not None and 247 <= x2 <= 256, f"scatter fooled line detector: {x2}"
+
+    # Fish icon above the bar: used as a position fallback when the line is
+    # unreadable, and required to confirm a real minigame.
+    sc3 = np.zeros((140, 500, 3), np.uint8)
+    sc3[:] = (120, 60, 20)
+    cv2.rectangle(sc3, (160, 70), (340, 95), (161, 250, 116), -1)   # green zone rows 70-95
+    cv2.rectangle(sc3, (200, 48), (300, 60), (137, 242, 253), -1)   # icon above, center x~250
+    # no usable line, but the icon gives the position
+    _, x_fb, _, _ = detect(sc3, GREEN, FISH, 150, 8, track_in_bar=True)
+    assert x_fb is not None and 244 <= x_fb <= 256, f"icon fallback failed: {x_fb}"
+
+    # require_icon: a green bar + fake line but NO icon must be rejected.
+    sc4 = np.zeros((140, 500, 3), np.uint8)
+    sc4[:] = (120, 60, 20)
+    cv2.rectangle(sc4, (160, 70), (340, 95), (161, 250, 116), -1)
+    cv2.rectangle(sc4, (250, 70), (253, 95), (137, 242, 253), -1)   # line, but no icon above
+    _, x_no, _, _ = detect(sc4, GREEN, FISH, 150, 8, track_in_bar=True, require_icon=True)
+    _, x_ok, _, _ = detect(sc4, GREEN, FISH, 150, 8, track_in_bar=True, require_icon=False)
+    assert x_no is None, f"require_icon should reject (no icon): {x_no}"
+    assert x_ok is not None, f"without require_icon the line should pass: {x_ok}"
 
     # locate_bar: pick the fishing bar (has a marker) over a green decoy HUD bar.
     G, Y = (38, 70, 70), (85, 255, 255)

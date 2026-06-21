@@ -81,6 +81,10 @@ class Config:
     # rows) rather than the fish icon hovering above it. Set False to track the
     # largest yellow blob anywhere in the region instead.
     track_in_bar: bool = True
+    # Require the fish icon above the bar to confirm a real minigame (filters out
+    # false positives like green foliage while walking). Set False if it ever
+    # fails to engage during genuine fishing.
+    require_icon: bool = True
     # Minimum matching pixels for a detection to count (filters noise).
     min_band_pixels: int = 150
     min_fish_pixels: int = 12
@@ -127,6 +131,7 @@ class Config:
             band_stability_ratio=float(
                 data.get("band_stability_ratio", defaults.band_stability_ratio)),
             track_in_bar=bool(data.get("track_in_bar", defaults.track_in_bar)),
+            require_icon=bool(data.get("require_icon", defaults.require_icon)),
             min_band_pixels=int(data.get("min_band_pixels", defaults.min_band_pixels)),
             min_fish_pixels=int(data.get("min_fish_pixels", defaults.min_fish_pixels)),
             target_fps=int(data.get("target_fps", defaults.target_fps)),
@@ -155,6 +160,7 @@ class Config:
             "dropout_grace": self.dropout_grace,
             "band_stability_ratio": self.band_stability_ratio,
             "track_in_bar": self.track_in_bar,
+            "require_icon": self.require_icon,
             "min_band_pixels": self.min_band_pixels,
             "min_fish_pixels": self.min_fish_pixels,
             "target_fps": self.target_fps,

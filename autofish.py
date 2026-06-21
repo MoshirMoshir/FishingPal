@@ -187,7 +187,8 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
 
             band, fish_x, _, _ = detect(
                 bgr, cfg.green.as_tuples(), cfg.fish.as_tuples(),
-                cfg.min_band_pixels, cfg.min_fish_pixels, cfg.track_in_bar)
+                cfg.min_band_pixels, cfg.min_fish_pixels, cfg.track_in_bar,
+                require_icon=cfg.require_icon)
 
             minigame_active = band is not None and fish_x is not None
             engaged = engagement.update(minigame_active) if cfg.auto_detect else True
