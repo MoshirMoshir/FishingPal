@@ -48,7 +48,7 @@
   "engage_frames": 2,
   "disengage_frames": 6,
   "require_marker": true,
-  "focus_title": "Palworld",
+  "focus_title": "",
   "arm_hotkey": "f6",
   "quit_hotkey": "f8",
   "overlay_xy": null

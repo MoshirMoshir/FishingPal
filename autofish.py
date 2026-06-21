@@ -133,7 +133,7 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
     import keyboard  # lazy: needs OS hooks, only required for live run
 
     from vision import ScreenGrabber, detect
-    from window import is_focused
+    from window import active_window_title, is_focused
 
     grabber = ScreenGrabber(cfg.region)
     mouse = MouseButton()
@@ -237,11 +237,13 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
                 bc = f"{band.center:6.1f}" if band else "  none"
                 fx = f"{fish_x:6.1f}" if fish_x is not None else "  none"
                 err = f"{fish_x - band.center:+6.1f}" if minigame_active else "    --"
-                line = (f"arm={int(state['armed'])} eng={int(engaged)} "
+                line = (f"arm={int(state['armed'])} eng={int(engaged)} foc={int(focused)} "
                         f"band={bc} fish={fx} err={err} "
                         f"vf={d['vf']:+7.0f} vb={d['vb']:+7.0f} "
                         f"-> {action or 'idle':7} down={int(mouse.is_down)}")
                 print(line)
+                if cfg.focus_title == "":  # help discover the game's window title
+                    print(f"   foreground window = {active_window_title()!r}")
                 if ov is not None:
                     ov.log_line(line)
 

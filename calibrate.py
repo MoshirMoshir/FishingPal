@@ -285,27 +285,38 @@ def _zoom_box(title, crop, zoom_to=340, max_w=1500):
 
 
 def _correct_image(img, green_s, fish_s, cfg, tag):
-    """Guided 3-step fix with a verify step. Returns True if a fix was committed."""
+    """Guided 4-step color fix with a verify step. Returns True if committed.
+
+    Each box just samples color (HSV): the green box feeds the zone range, the
+    line and icon boxes feed the marker range. Position/tracking is done at
+    runtime by shape (solid line in the bar, icon above it), not by these boxes —
+    sampling both the line and the icon makes the marker color cover both.
+    """
     ax, ay, aw, ah = _select_roi_scaled(
-        f"STEP 1/3  {tag}: box the whole BAR AREA (rough is fine), ENTER  (c=skip)", img)
+        f"STEP 1/4  {tag}: box the whole BAR AREA (rough is fine), ENTER  (c=skip)", img)
     if not (aw and ah):
         return False
     area = img[ay:ay + ah, ax:ax + aw]
     hsv_area = cv2.cvtColor(area, cv2.COLOR_BGR2HSV)
+
+    def sample(box):
+        x, y, w, h = box
+        return _vivid(hsv_area[y:y + h, x:x + w]) if (w and h) else None
+
     while True:
-        gx, gy, gw, gh = _zoom_box(
-            f"STEP 2/3  {tag}: box JUST the GREEN zone bar, ENTER (c=cancel)", area)
-        if not (gw and gh):
+        gpix = sample(_zoom_box(
+            f"STEP 2/4  {tag}: box JUST the GREEN zone bar, ENTER (c=cancel)", area))
+        if gpix is None:
             return False
-        fx, fy, fw, fh = _zoom_box(
-            f"STEP 3/3  {tag}: box the FISH marker (icon + line), ENTER (c=cancel)", area)
-        gpix = _vivid(hsv_area[gy:gy + gh, gx:gx + gw])
-        fpix = _vivid(hsv_area[fy:fy + fh, fx:fx + fw]) if (fw and fh) else None
+        lpix = sample(_zoom_box(
+            f"STEP 3/4  {tag}: box the LINE inside the bar, ENTER (c=skip)", area))
+        ipix = sample(_zoom_box(
+            f"STEP 4/4  {tag}: box the FISH ICON above the bar, ENTER (c=skip)", area))
+        new_fish = [p for p in (lpix, ipix) if p is not None]
+
         g_rng = _range_from(green_s + [gpix])
-        if fish_s or fpix is not None:
-            f_rng = _range_from(fish_s + ([fpix] if fpix is not None else []))
-        else:
-            f_rng = (cfg.fish.lower, cfg.fish.upper)
+        f_rng = _range_from(fish_s + new_fish) if (fish_s or new_fish) \
+            else (cfg.fish.lower, cfg.fish.upper)
         band, fxc, gm, fm = detect(area, g_rng, f_rng, cfg.min_band_pixels,
                                    cfg.min_fish_pixels, cfg.track_in_bar)
         key = _show(_detection_view(area, band, fxc, gm, fm,
@@ -313,8 +324,7 @@ def _correct_image(img, green_s, fish_s, cfg, tag):
                                     "Did this fix it?   Y = keep   R = redo   S = skip"))
         if key in (ord("y"), 13, 32):
             green_s.append(gpix)
-            if fpix is not None:
-                fish_s.append(fpix)
+            fish_s.extend(new_fish)
             return True
         if key in (ord("s"), 27):
             return False

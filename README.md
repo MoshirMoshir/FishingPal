@@ -149,10 +149,15 @@ Each shot pops up a labeled view — **top** is the screenshot with what it foun
 **bottom** is the matched-pixels mask (white = matched). A header says whether the
 zone/fish were `FOUND`. Then:
 - **y / Enter** — correct; keep these colors.
-- **n** — wrong (or a `MISS`): a guided 3-step fix — box the **whole bar area**
-  (rough), then, on a zoomed-in view, box **just the green zone**, then **the fish
-  marker (icon + line)**. It immediately re-detects and shows the result so you can
+- **n** — wrong (or a `MISS`): a guided fix — box the **whole bar area** (rough),
+  then on a zoomed view box the **green zone**, the **line inside the bar**, and
+  the **fish icon above the bar**. It re-detects and shows the result so you can
   **Y = keep / R = redo / S = skip** — you confirm the fix actually worked.
+
+> The boxes only sample **color** (the green range and the marker range);
+> *position* is found at runtime by shape — the solid line in the bar and the icon
+> above it. Boxing both the line and the icon makes the marker color cover both,
+> which is what helps the stubborn scenes lock.
 - **s** skip, **q** stop.
 
 So you're only ever boxing two things: the **green safe-zone bar**, and the
@@ -228,10 +233,12 @@ The bot watches the fixed `region` you calibrate. It's resolution-independent in
 *color* (so calibration carries across resolutions), but the `region` itself is
 per-resolution — redraw it if you change resolution or HUD scale.
 
-**Tab away safely:** by default the bot only sends clicks while a window titled
-**Palworld** is focused, so alt-tabbing to a browser pauses it automatically (the
-overlay shows `paused (tab away)`). Change the title with `--focus-window "..."`
-or turn it off with `--no-focus-check`.
+**Tab away safely (opt-in):** the bot can pause whenever the game isn't the
+focused window, so alt-tabbing to a browser won't get clicked on. It's **off by
+default**; turn it on with `--focus-window "Palworld"`. First run `--debug` and
+check the `foreground window = '...'` line to see your game's exact window title,
+then pass that. When enabled, the overlay shows `paused (tab away)` while another
+window is in front.
 
 **Multiple monitors:** calibrate the region with `calibrate.py --live` — it now
 captures the whole virtual desktop, so you can box the bar even when Palworld is

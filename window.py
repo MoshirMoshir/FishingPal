@@ -11,8 +11,17 @@ def active_window_title():
     """Title of the current foreground window, or None if it can't be read."""
     try:
         import ctypes
+        from ctypes import wintypes
 
         user32 = ctypes.windll.user32
+        # Declare types so 64-bit window handles aren't truncated to 32 bits
+        # (which would point at the wrong window and read the wrong title).
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+        user32.GetWindowTextLengthW.restype = ctypes.c_int
+        user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        user32.GetWindowTextW.restype = ctypes.c_int
+
         hwnd = user32.GetForegroundWindow()
         if not hwnd:
             return None
