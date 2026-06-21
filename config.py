@@ -103,6 +103,8 @@ class Config:
     # --- Hotkeys --------------------------------------------------------
     arm_hotkey: str = "f6"
     quit_hotkey: str = "f8"
+    # Remembered overlay position [x, y] after dragging (F7). None = use keyword.
+    overlay_xy: list = None
 
     # ------------------------------------------------------------------
     @classmethod
@@ -135,6 +137,7 @@ class Config:
             require_marker=bool(data.get("require_marker", defaults.require_marker)),
             arm_hotkey=str(data.get("arm_hotkey", defaults.arm_hotkey)),
             quit_hotkey=str(data.get("quit_hotkey", defaults.quit_hotkey)),
+            overlay_xy=data.get("overlay_xy", defaults.overlay_xy),
         )
 
     def to_dict(self) -> dict:
@@ -162,6 +165,7 @@ class Config:
             "require_marker": self.require_marker,
             "arm_hotkey": self.arm_hotkey,
             "quit_hotkey": self.quit_hotkey,
+            "overlay_xy": self.overlay_xy,
         }
 
     @staticmethod

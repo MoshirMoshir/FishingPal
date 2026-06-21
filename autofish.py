@@ -25,6 +25,7 @@ from collections import deque
 
 from config import Config
 from controller import HOLD, RELEASE, ControlParams, TrackingController
+from overlay import POSITIONS as OVERLAY_POSITIONS
 
 
 def band_trustworthy(width: float, median: float, ratio: float) -> bool:
@@ -127,7 +128,8 @@ class Engagement:
         return self.engaged
 
 
-def run(cfg: Config, debug: bool = False, overlay: bool = False) -> None:
+def run(cfg: Config, debug: bool = False, overlay: bool = False,
+        overlay_pos: str = "top-right") -> None:
     import keyboard  # lazy: needs OS hooks, only required for live run
 
     from vision import ScreenGrabber, detect
@@ -141,12 +143,12 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False) -> None:
     if overlay:
         from overlay import Overlay
 
-        ov = Overlay(debug=debug)
+        ov = Overlay(debug=debug, pos=overlay_pos, start_xy=cfg.overlay_xy)
         if not ov.ok:
             print("[FishingPal] overlay couldn't start; continuing without it.")
             ov = None
 
-    state = {"armed": False, "quit": False}
+    state = {"armed": False, "quit": False, "move": False}
 
     def toggle_armed():
         state["armed"] = not state["armed"]
@@ -154,14 +156,20 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False) -> None:
             mouse.release()
         print(f"[FishingPal] {'ARMED' if state['armed'] else 'DISARMED'}")
 
+    def toggle_move():
+        state["move"] = not state["move"]
+
     def request_quit():
         state["quit"] = True
 
     keyboard.add_hotkey(cfg.arm_hotkey, toggle_armed)
     keyboard.add_hotkey(cfg.quit_hotkey, request_quit)
+    if ov is not None:
+        keyboard.add_hotkey("f7", toggle_move)
 
     print("FishingPal ready.  Input backend:", mouse.name)
-    print(f"  {cfg.arm_hotkey.upper()} = arm/disarm    {cfg.quit_hotkey.upper()} = quit")
+    print(f"  {cfg.arm_hotkey.upper()} = arm/disarm    {cfg.quit_hotkey.upper()} = quit"
+          + ("    F7 = move overlay" if ov is not None else ""))
     print(f"  Region: {cfg.region}")
     print("Switch to Palworld, start fishing, and press the arm key.\n")
 
@@ -169,6 +177,7 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False) -> None:
     last_log = last_ov = 0.0
     dropout = 0
     prev_engaged = False
+    move_applied = False
     widths = deque(maxlen=20)  # recent band widths, for the stability gate
 
     try:
@@ -226,19 +235,32 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False) -> None:
                 if ov is not None:
                     ov.log_line(line)
 
-            # Refresh the overlay a few times a second (main thread).
-            if ov is not None and now - last_ov > 0.06:
-                last_ov = now
-                ov.set_armed(state["armed"])
-                if not state["armed"]:
-                    ov.set_status("idle")
-                elif engaged and minigame_active:
-                    ov.set_status("FISHING")
-                elif engaged:
-                    ov.set_status("fishing (no marker)")
-                else:
-                    ov.set_status("armed - waiting")
-                ov.update()
+            # Overlay: apply F7 move-mode transitions and refresh (main thread).
+            if ov is not None:
+                if state["move"] != move_applied:
+                    move_applied = state["move"]
+                    ov.set_move_mode(state["move"])
+                    if state["move"]:
+                        print("[FishingPal] overlay MOVE mode -> drag it, F7 to lock")
+                    else:
+                        xy = ov.xy()
+                        if xy:
+                            cfg.overlay_xy = xy
+                            cfg.save()
+                            print(f"[FishingPal] overlay locked at {xy}")
+                refresh = 0.02 if state["move"] else 0.06
+                if now - last_ov > refresh:
+                    last_ov = now
+                    ov.set_armed(state["armed"])
+                    if not state["armed"]:
+                        ov.set_status("idle")
+                    elif engaged and minigame_active:
+                        ov.set_status("FISHING")
+                    elif engaged:
+                        ov.set_status("fishing (no marker)")
+                    else:
+                        ov.set_status("armed - waiting")
+                    ov.update()
 
             dt = time.perf_counter() - now
             if dt < frame_time:
@@ -288,6 +310,8 @@ def main() -> None:
     parser.add_argument("--debug", action="store_true", help="print live detection")
     parser.add_argument("--overlay", action="store_true",
                         help="show an on-screen status overlay")
+    parser.add_argument("--overlay-pos", default="top-right", choices=OVERLAY_POSITIONS,
+                        help="overlay corner/edge (default top-right); or drag it with F7")
     parser.add_argument("--self-test", action="store_true", help="test logic and exit")
     args = parser.parse_args()
 
@@ -297,7 +321,7 @@ def main() -> None:
 
     cfg = Config.load(args.config) if args.config else Config.load()
     try:
-        run(cfg, debug=args.debug, overlay=args.overlay)
+        run(cfg, debug=args.debug, overlay=args.overlay, overlay_pos=args.overlay_pos)
     except KeyboardInterrupt:
         pass
 

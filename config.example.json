@@ -48,5 +48,6 @@
   "disengage_frames": 6,
   "require_marker": true,
   "arm_hotkey": "f6",
-  "quit_hotkey": "f8"
+  "quit_hotkey": "f8",
+  "overlay_xy": null
 }
