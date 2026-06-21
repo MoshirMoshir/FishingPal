@@ -63,16 +63,36 @@ bot can see the bar (it can't read a minimized or background window).
 
 The bar's position and colors depend on your resolution, so calibrate first.
 
-**Recommended — from a screenshot:**
-1. Start a fishing attempt and take a **full-screen** screenshot during the
-   minigame (Win+PrtScn, or Steam's screenshot key).
+**Recommended — scene-robust sampling (`--sample`):** the bar/fish UI stays the
+same color, but the background changes (ocean vs cave, day vs night) and can leak
+into the masks. Sample the real UI colors across **several scenes** so the ranges
+cover the bar/fish under different lighting, not the background:
+
+1. Take **full-screen screenshots during fishing in a few different scenes** —
+   e.g. open ocean in daylight, a cave, and night. More variety = more robust.
+2. ```bash
+   python calibrate.py --sample ocean.png cave.png night.png
+   ```
+3. On the first image, drag a **tight** box around the bar (the capture region),
+   Enter. A tight region matters — it keeps background out of view.
+4. For **each** image, box the **green safe zone**, then box the **fish marker**
+   (tight selections; press `c` to skip one). It samples the vivid UI pixels.
+5. Step through the per-scene previews (any key); the green box should hug the
+   zone and the red line sit on the fish in **every** scene. Press a key on the
+   last to save (or `q` to discard).
+
+This derives ranges with a **tight hue** but a **value range wide enough to span
+bright and dark scenes** — exactly what fixes "works in the scene I calibrated,
+misreads elsewhere."
+
+**Simple — trackbars from one screenshot:**
+1. Take a **full-screen** screenshot during the minigame.
 2. ```bash
    python calibrate.py --image path\to\screenshot.png
    ```
 3. Drag a box tightly around the horizontal fishing bar, press **Enter**.
-4. Adjust the trackbars until:
-   - the **green rectangle** hugs the green safe zone, and
-   - the **red line** sits on the fish/line marker.
+4. Adjust the trackbars until the **green rectangle** hugs the safe zone and the
+   **red line** sits on the fish/line marker.
 5. Press **s** to save `config.json`, then **q** to quit.
 
 **Alternative — live:** `python calibrate.py --live` grabs your current screen
@@ -120,10 +140,10 @@ resolution), and it confirms a fish marker next to the green so it doesn't lock
 onto other green HUD (`require_marker`). Costs a little CPU while searching, and
 can mis-lock if another green+yellow element is on screen.
 
-> Recommendation: use **auto-locate** for convenience and when you switch
-> resolutions; fall back to a **fixed region** if it ever locks onto the wrong
-> thing. Either way, the colors must roughly match — calibrate them once with
-> `calibrate.py` (the region it saves is simply ignored in auto-locate mode).
+> Recommendation: prefer a **fixed region** with **`--sample` calibration** — it's
+> the most reliable, especially across scenes. Auto-locate is convenient when you
+> change resolution, but a busy/varied background makes it more likely to mis-lock,
+> so keep `require_marker: true` and treat it as the fallback, not the default.
 
 ## The controller
 

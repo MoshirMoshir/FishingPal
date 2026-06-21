@@ -60,6 +60,84 @@ def _gui_available() -> bool:
         return False
 
 
+def _vivid(hsv_box: np.ndarray, s_min: int = 50, v_min: int = 40) -> np.ndarray:
+    """Flatten an HSV patch to its vivid pixels (drop dull track/background)."""
+    px = hsv_box.reshape(-1, 3)
+    keep = (px[:, 1] >= s_min) & (px[:, 2] >= v_min)
+    return px[keep] if keep.any() else px
+
+
+def _range_from(samples, hue_pad: int = 4, sv_pad: int = 25):
+    """HSV lower/upper bounds covering sampled UI pixels across scenes.
+
+    Uses 2nd/98th percentiles (robust to a few stray pixels in a selection) plus
+    a small pad. Sampling the same UI element under different lighting widens only
+    the channels that actually vary (mostly V), keeping the range tight.
+    """
+    allpx = np.concatenate(samples, 0).astype(np.int32)
+    lo = np.percentile(allpx, 2, axis=0) - np.array([hue_pad, sv_pad, sv_pad])
+    hi = np.percentile(allpx, 98, axis=0) + np.array([hue_pad, sv_pad, sv_pad])
+    hi_clip = np.array([179, 255, 255])
+    return (np.clip(lo, 0, hi_clip).astype(int).tolist(),
+            np.clip(hi, 0, hi_clip).astype(int).tolist())
+
+
+def _sample_calibrate(cfg, image_paths, path) -> None:
+    """Derive scene-robust color ranges by sampling the bar/fish across images."""
+    frames = [(p, cv2.imread(p)) for p in image_paths]
+    frames = [(p, f) for p, f in frames if f is not None]
+    if not frames:
+        raise SystemExit("no readable images for --sample")
+
+    # Region: draw it once (tight around the bar) on the first scene.
+    p0, f0 = frames[0]
+    print("Draw the CAPTURE REGION tightly around the bar, then Enter.")
+    x, y, w, h = cv2.selectROI("region", f0, showCrosshair=True)
+    cv2.destroyWindow("region")
+    if w and h:
+        cfg.region = {"left": int(x), "top": int(y), "width": int(w), "height": int(h)}
+    r = cfg.region
+
+    green_s, fish_s = [], []
+    for p, f in frames:
+        crop = f[r["top"]:r["top"] + r["height"], r["left"]:r["left"] + r["width"]]
+        hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+        for name, store in (("GREEN safe zone", green_s), ("FISH marker", fish_s)):
+            print(f"[{p}] select the {name} (tight), then Enter; c to skip.")
+            sx, sy, sw, sh = cv2.selectROI(name, crop, showCrosshair=True)
+            cv2.destroyWindow(name)
+            if sw and sh:
+                store.append(_vivid(hsv[sy:sy + sh, sx:sx + sw]))
+
+    if green_s:
+        cfg.green.lower, cfg.green.upper = _range_from(green_s)
+    if fish_s:
+        cfg.fish.lower, cfg.fish.upper = _range_from(fish_s)
+
+    print(f"green={cfg.green.lower}-{cfg.green.upper}  fish={cfg.fish.lower}-{cfg.fish.upper}")
+    print("Previewing detection on each scene — press any key to step, s to save.")
+    save = True
+    for p, f in frames:
+        crop = f[r["top"]:r["top"] + r["height"], r["left"]:r["left"] + r["width"]]
+        gm = color_mask(crop, *cfg.green.as_tuples())
+        fm = color_mask(crop, *cfg.fish.as_tuples())
+        band = find_band(gm, cfg.min_band_pixels)
+        fx = find_marker_x(fm, cfg.min_fish_pixels)
+        overlay = annotate(crop, band, fx)
+        masks = cv2.cvtColor(cv2.bitwise_or(gm, fm), cv2.COLOR_GRAY2BGR)
+        view = np.vstack([overlay, masks]) if overlay.shape == masks.shape else overlay
+        cv2.imshow(f"preview: {p}", view)
+        if (cv2.waitKey(0) & 0xFF) == ord("q"):
+            save = False
+        cv2.destroyWindow(f"preview: {p}")
+
+    if save:
+        cfg.save(path) if path else cfg.save()
+        print("Saved config.json.")
+    else:
+        print("Quit without saving (press q skips save).")
+
+
 def _auto_region_from_green(frame, green_range, pad: int = 14):
     """Locate a box around the green bar by scanning the whole frame.
 
@@ -120,6 +198,9 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Calibrate FishingPal")
     ap.add_argument("--image", help="full-screen screenshot to calibrate from")
     ap.add_argument("--live", action="store_true", help="calibrate from live screen capture")
+    ap.add_argument("--sample", nargs="+", metavar="IMG",
+                    help="scene-robust mode: sample the bar/fish colors across one "
+                         "or more full-screen screenshots (use different scenes!)")
     ap.add_argument("--config", default=None, help="config path (default config.json)")
     ap.add_argument("--auto", action="store_true",
                     help="no-window mode: auto-find the bar and save config.json")
@@ -127,6 +208,13 @@ def main() -> None:
 
     cfg = Config.load(args.config) if args.config else Config.load()
     origin = (0, 0)  # absolute screen offset of the captured frame
+
+    if args.sample:
+        if not _gui_available():
+            raise SystemExit("--sample needs the GUI build of OpenCV "
+                             "(pip install opencv-python in a venv).")
+        _sample_calibrate(cfg, args.sample, args.config)
+        return
 
     if args.image:
         frame = cv2.imread(args.image)

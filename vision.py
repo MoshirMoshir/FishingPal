@@ -124,13 +124,19 @@ def find_band(
 
 
 def find_marker_x(mask: np.ndarray, min_pixels: int) -> Optional[float]:
-    """Pixel-weighted horizontal center of a small marker (the fish/line)."""
-    profile = _column_profile(mask)
-    total = int(profile.sum())
-    if total < min_pixels:
+    """Horizontal center of the fish/line marker: the largest blob in `mask`.
+
+    Using the biggest connected component (not the mean of every matching pixel)
+    keeps a few stray background pixels of the same color — e.g. sunset yellows —
+    from dragging the reported position around.
+    """
+    n, _, stats, centroids = cv2.connectedComponentsWithStats(mask, 8)
+    if n <= 1:
         return None
-    xs = np.arange(len(profile))
-    return float((xs * profile).sum() / total)
+    i = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    if int(stats[i, cv2.CC_STAT_AREA]) < min_pixels:
+        return None
+    return float(centroids[i][0])
 
 
 def locate_bar(
