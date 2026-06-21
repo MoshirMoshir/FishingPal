@@ -113,16 +113,22 @@ with a calibrated `region` for your play resolution.
 python calibrate.py --review samples/
 ```
 
-For each sample it shows the detection (green box on the zone, red line on the
-fish) and waits for a key:
-- **y / Enter** — correct; it keeps those colors.
-- **n** — wrong (or it's a `MISS`): box the **green zone**, then the **fish**, by
-  hand right on that screenshot.
+Each shot pops up a labeled view — **top** is the screenshot with what it found
+(a green box on the **GREEN ZONE** you control, a red line on the **FISH**),
+**bottom** is the matched-pixels mask (white = matched). A header says whether the
+zone/fish were `FOUND`. Then:
+- **y / Enter** — correct; keep these colors.
+- **n** — wrong (or a `MISS`): a guided 3-step fix — box the **whole bar area**
+  (rough), then, on a zoomed-in view, box **just the green zone**, then **the fish
+  marker (icon + line)**. It immediately re-detects and shows the result so you can
+  **Y = keep / R = redo / S = skip** — you confirm the fix actually worked.
 - **s** skip, **q** stop.
 
-Then it relearns the ranges from everything you approved/corrected and saves. This
-is the cleanest way to deal with a `MISS` you can't re-capture — you fix it in the
-shot you already have.
+So you're only ever boxing two things: the **green safe-zone bar**, and the
+**fish marker**. The black-and-white strip is just a debug view of which pixels
+the current colors match. It relearns from everything you approved/corrected and
+saves — the cleanest way to fix a `MISS` you can't re-capture, since you fix it in
+the shot you already have.
 
 **Manual per-scene sampling (`--sample`):** box the green zone and fish yourself in
 each scene up front (same idea as `--review`, without the auto pass first):

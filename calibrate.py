@@ -182,6 +182,62 @@ def _learn_from_images(cfg, paths, require_marker, rounds=3):
     return report
 
 
+_FONT = cv2.FONT_HERSHEY_SIMPLEX
+_REVIEW_WIN = "FishingPal review"
+
+
+def _scaled(img, target_h=240, max_w=1400):
+    """Resize to ~target_h tall (crisp nearest-neighbor); returns (img, scale)."""
+    h, w = img.shape[:2]
+    s = target_h / max(1, h)
+    if w * s > max_w:
+        s = max_w / max(1, w)
+    return cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_NEAREST), s
+
+
+def _pad_width(img, width):
+    if img.shape[1] >= width:
+        return img
+    return np.hstack([img, np.zeros((img.shape[0], width - img.shape[1], 3), np.uint8)])
+
+
+def _panel(width, lines, lh=22):
+    img = np.zeros((lh * len(lines) + 8, width, 3), np.uint8)
+    for i, (txt, color) in enumerate(lines):
+        cv2.putText(img, txt, (6, 18 + i * lh), _FONT, 0.5, color, 1, cv2.LINE_AA)
+    return img
+
+
+def _detection_view(crop, band, fish_x, g_rng, f_rng, title, question):
+    """A labeled picture of what the detector sees: overlay on top, mask below."""
+    gm, fm = color_mask(crop, *g_rng), color_mask(crop, *f_rng)
+    big, s = _scaled(annotate(crop, band, fish_x))
+    if band is not None:
+        cv2.putText(big, "GREEN ZONE (you control)", (max(2, int(band.left * s)), 16),
+                    _FONT, 0.5, (0, 255, 0), 1, cv2.LINE_AA)
+    if fish_x is not None:
+        cv2.putText(big, "FISH (target)", (max(2, int(fish_x * s) + 4), 34),
+                    _FONT, 0.5, (40, 40, 255), 1, cv2.LINE_AA)
+    maskbig, _ = _scaled(cv2.cvtColor(cv2.bitwise_or(gm, fm), cv2.COLOR_GRAY2BGR))
+    w = max(big.shape[1], maskbig.shape[1])
+    head = _panel(w, [
+        (title, (230, 230, 230)),
+        (f"green zone: {'FOUND' if band is not None else 'NOT FOUND'}     "
+         f"fish: {'FOUND' if fish_x is not None else 'NOT FOUND'}", (150, 230, 150)),
+        ("TOP = screenshot + what it found      BOTTOM = matched pixels (white)",
+         (160, 160, 160)),
+        (question, (0, 255, 255)),
+    ])
+    return np.vstack([head, _pad_width(big, w), _pad_width(maskbig, w)])
+
+
+def _show(view):
+    cv2.imshow(_REVIEW_WIN, view)
+    key = cv2.waitKey(0) & 0xFF
+    cv2.destroyWindow(_REVIEW_WIN)
+    return key
+
+
 def _select_roi_scaled(title, img, max_w=1500, max_h=820):
     """selectROI on an image scaled to fit the screen; returns original-scale box."""
     h, w = img.shape[:2]
@@ -195,6 +251,57 @@ def _select_roi_scaled(title, img, max_w=1500, max_h=820):
     return int(x * inv), int(y * inv), int(ww * inv), int(hh * inv)
 
 
+def _zoom_box(title, crop, zoom_to=340, max_w=1500):
+    """selectROI on a magnified crop (for precise boxing); returns crop-local box."""
+    h, w = crop.shape[:2]
+    z = max(1.0, zoom_to / max(1, h))
+    if w * z > max_w:
+        z = max_w / max(1, w)
+    disp = cv2.resize(crop, None, fx=z, fy=z, interpolation=cv2.INTER_NEAREST)
+    x, y, ww, hh = cv2.selectROI(title, disp, showCrosshair=True)
+    cv2.destroyWindow(title)
+    if not (ww and hh):
+        return 0, 0, 0, 0
+    return int(x / z), int(y / z), int(ww / z), int(hh / z)
+
+
+def _correct_image(img, green_s, fish_s, cfg, tag):
+    """Guided 3-step fix with a verify step. Returns True if a fix was committed."""
+    ax, ay, aw, ah = _select_roi_scaled(
+        f"STEP 1/3  {tag}: box the whole BAR AREA (rough is fine), ENTER  (c=skip)", img)
+    if not (aw and ah):
+        return False
+    area = img[ay:ay + ah, ax:ax + aw]
+    hsv_area = cv2.cvtColor(area, cv2.COLOR_BGR2HSV)
+    while True:
+        gx, gy, gw, gh = _zoom_box(
+            f"STEP 2/3  {tag}: box JUST the GREEN zone bar, ENTER (c=cancel)", area)
+        if not (gw and gh):
+            return False
+        fx, fy, fw, fh = _zoom_box(
+            f"STEP 3/3  {tag}: box the FISH marker (icon + line), ENTER (c=cancel)", area)
+        gpix = _vivid(hsv_area[gy:gy + gh, gx:gx + gw])
+        fpix = _vivid(hsv_area[fy:fy + fh, fx:fx + fw]) if (fw and fh) else None
+        g_rng = _range_from(green_s + [gpix])
+        if fish_s or fpix is not None:
+            f_rng = _range_from(fish_s + ([fpix] if fpix is not None else []))
+        else:
+            f_rng = (cfg.fish.lower, cfg.fish.upper)
+        band = find_band(color_mask(area, *g_rng), cfg.min_band_pixels)
+        fxc = find_marker_x(color_mask(area, *f_rng), cfg.min_fish_pixels)
+        key = _show(_detection_view(area, band, fxc, g_rng, f_rng,
+                                    f"{tag}: AFTER your fix",
+                                    "Did this fix it?   Y = keep   R = redo   S = skip"))
+        if key in (ord("y"), 13, 32):
+            green_s.append(gpix)
+            if fpix is not None:
+                fish_s.append(fpix)
+            return True
+        if key in (ord("s"), 27):
+            return False
+        # any other key -> redo the boxes
+
+
 def _review_calibrate(cfg, image_paths, path):
     """Human-in-the-loop: confirm each auto-detection, hand-fix the rest, relearn."""
     paths = _expand_paths(image_paths)
@@ -203,60 +310,49 @@ def _review_calibrate(cfg, image_paths, path):
     if not frames:
         raise SystemExit("no readable images to review")
 
-    g_rng = (cfg.green.lower, cfg.green.upper)
-    f_rng = (cfg.fish.lower, cfg.fish.upper)
+    g0 = (cfg.green.lower, cfg.green.upper)
+    f0 = (cfg.fish.lower, cfg.fish.upper)
     green_s, fish_s = [], []
     accepted = corrected = skipped = 0
 
-    print("Review keys:  y/Enter = correct   n = fix by hand   s = skip   q = stop")
+    print("For each shot: the GREEN box is the zone it found, the RED line is the "
+          "fish.\nConfirm it (Y), fix it by hand (N), skip (S), or stop (Q).")
     for idx, (p, img) in enumerate(frames):
         tag = f"[{idx + 1}/{len(frames)}] {os.path.basename(p)}"
-        loc = locate_bar(img, g_rng, f_rng, require_marker=cfg.require_marker,
+        loc = locate_bar(img, g0, f0, require_marker=cfg.require_marker,
                          min_fish_pixels=cfg.min_fish_pixels)
-        key = ord("n")  # not detected -> straight to manual fix
-        crop = gm = fm = None
+        choice = "n"
+        crop = None
         if loc is not None:
             crop = img[loc["top"]:loc["top"] + loc["height"],
                        loc["left"]:loc["left"] + loc["width"]]
-            gm = color_mask(crop, *g_rng)
-            fm = color_mask(crop, *f_rng)
-            band = find_band(gm, cfg.min_band_pixels)
-            fx = find_marker_x(fm, cfg.min_fish_pixels)
-            overlay = annotate(crop, band, fx)
-            masks = cv2.cvtColor(cv2.bitwise_or(gm, fm), cv2.COLOR_GRAY2BGR)
-            view = np.vstack([overlay, masks]) if overlay.shape == masks.shape else overlay
-            cv2.putText(view, "y=correct  n=fix  s=skip  q=stop", (4, 13),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.42, (255, 255, 255), 1)
-            s = max(1.0, 240.0 / view.shape[0])
-            disp = cv2.resize(view, None, fx=s, fy=s, interpolation=cv2.INTER_NEAREST)
-            cv2.imshow(tag, disp)
-            key = cv2.waitKey(0) & 0xFF
-            cv2.destroyWindow(tag)
+            band = find_band(color_mask(crop, *g0), cfg.min_band_pixels)
+            fx = find_marker_x(color_mask(crop, *f0), cfg.min_fish_pixels)
+            key = _show(_detection_view(crop, band, fx, g0, f0, tag,
+                                        "Correct?   Y = yes   N = fix it   S = skip   Q = stop"))
+            if key in (ord("y"), 13, 32):
+                choice = "y"
+            elif key == ord("s"):
+                choice = "s"
+            elif key in (ord("q"), 27):
+                break
+        else:
+            print(f"{tag}: nothing detected here — mark it by hand.")
 
-        if key in (ord("y"), 13, 32) and loc is not None:
+        if choice == "y":
+            gm, fm = color_mask(crop, *g0), color_mask(crop, *f0)
             hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
             if int((gm > 0).sum()):
                 green_s.append(hsv[gm > 0])
             if int((fm > 0).sum()):
                 fish_s.append(hsv[fm > 0])
             accepted += 1
-        elif key == ord("s"):
+        elif choice == "s":
             skipped += 1
-        elif key in (ord("q"), 27):
-            break
-        else:  # 'n' or not detected -> draw the truth by hand
-            print(f"  {tag}: box the GREEN zone (Enter; c = skip this image)")
-            gx, gy, gw, gh = _select_roi_scaled(f"GREEN  {tag}", img)
-            if not (gw and gh):
-                skipped += 1
-                continue
-            print(f"  {tag}: box the FISH marker")
-            fx2, fy2, fw, fh = _select_roi_scaled(f"FISH  {tag}", img)
-            hsvf = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-            green_s.append(_vivid(hsvf[gy:gy + gh, gx:gx + gw]))
-            if fw and fh:
-                fish_s.append(_vivid(hsvf[fy2:fy2 + fh, fx2:fx2 + fw]))
+        elif _correct_image(img, green_s, fish_s, cfg, tag):
             corrected += 1
+        else:
+            skipped += 1
 
     if green_s:
         cfg.green.lower, cfg.green.upper = _range_from(green_s)
