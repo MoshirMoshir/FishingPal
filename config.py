@@ -184,3 +184,17 @@ class Config:
         data = {k: full[k] for k in CALIB_FIELDS}
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(data, fh, indent=2)
+
+    @staticmethod
+    def strip_calibration_from_local(path: str = DEFAULT_PATH) -> None:
+        """Drop calibration keys from an existing config.json so it no longer
+        shadows calibration.json (migration for pre-split configs)."""
+        if not os.path.exists(path):
+            return
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if any(k in data for k in CALIB_FIELDS):
+            for k in CALIB_FIELDS:
+                data.pop(k, None)
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, indent=2)

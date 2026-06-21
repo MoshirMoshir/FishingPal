@@ -38,7 +38,9 @@ def _persist(cfg, path, colors=False, region=False):
     if colors:
         cfg.save_calibration()
     if region:
-        cfg.save()
+        cfg.save()  # rewrites config.json without calibration keys
+    elif colors:
+        Config.strip_calibration_from_local()  # don't let stale colors shadow
 
 CONTROLS = "FishingPal controls"
 PREVIEW = "FishingPal preview"
