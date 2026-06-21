@@ -186,11 +186,18 @@ widen `region.width` in `config.json`.
 ```bash
 python autofish.py            # normal (uses the calibrated region)
 python autofish.py --debug    # live readout of band/fish/action
+python autofish.py --overlay  # small on-screen ARMED/FISHING status (add --debug for a log)
 ```
 
 1. Switch to Palworld and start fishing.
 2. Press **F6** to arm. With auto-detect on, it engages only while the bar shows.
 3. Press **F6** to disarm, **F8** to quit.
+
+**Overlay (`--overlay`):** a small always-on-top, click-through box in the
+top-right shows **ARMED/DISARMED** and **FISHING/idle**; with `--debug` it also
+shows the last few log lines, fading with age. It never grabs the mouse, and if
+it can't start (e.g. no GUI) the bot just runs without it. (tkinter ships with
+Python on Windows; on Linux install `python3-tk`.)
 
 The bot watches the fixed `region` you calibrate. It's resolution-independent in
 *color* (so calibration carries across resolutions), but the `region` itself is
@@ -277,6 +284,7 @@ it gets twitchy instead, lower `pos_smooth`/`vel_smooth` toward ~0.4 or raise
 |------|---------|
 | `autofish.py` | Main bot: capture loop, hotkeys, input backend, debug readout. |
 | `controller.py` | Predictive tracking controller (headless closed-loop sim). |
+| `overlay.py` | Optional always-on-top status overlay (graceful fallback). |
 | `vision.py` | Screen capture + color detection (headless self-test). |
 | `calibrate.py` | Interactive region + color tuner; writes `config.json`. |
 | `config.py` | Config dataclass, JSON load/save. |

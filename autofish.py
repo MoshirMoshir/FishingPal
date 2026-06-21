@@ -117,7 +117,7 @@ class Engagement:
         return self.engaged
 
 
-def run(cfg: Config, debug: bool = False) -> None:
+def run(cfg: Config, debug: bool = False, overlay: bool = False) -> None:
     import keyboard  # lazy: needs OS hooks, only required for live run
 
     from vision import ScreenGrabber, detect
@@ -126,6 +126,15 @@ def run(cfg: Config, debug: bool = False) -> None:
     mouse = MouseButton()
     engagement = Engagement(cfg)
     controller = TrackingController(control_params(cfg))
+
+    ov = None
+    if overlay:
+        from overlay import Overlay
+
+        ov = Overlay(debug=debug)
+        if not ov.ok:
+            print("[FishingPal] overlay couldn't start; continuing without it.")
+            ov = None
 
     state = {"armed": False, "quit": False}
 
@@ -147,7 +156,7 @@ def run(cfg: Config, debug: bool = False) -> None:
     print("Switch to Palworld, start fishing, and press the arm key.\n")
 
     frame_time = 1.0 / max(1, cfg.target_fps)
-    last_log = 0.0
+    last_log = last_ov = 0.0
     dropout = 0
     prev_engaged = False
 
@@ -190,12 +199,27 @@ def run(cfg: Config, debug: bool = False) -> None:
                 bc = f"{band.center:6.1f}" if band else "  none"
                 fx = f"{fish_x:6.1f}" if fish_x is not None else "  none"
                 err = f"{fish_x - band.center:+6.1f}" if minigame_active else "    --"
-                print(
-                    f"arm={int(state['armed'])} eng={int(engaged)} "
-                    f"band={bc} fish={fx} err={err} "
-                    f"vf={d['vf']:+7.0f} vb={d['vb']:+7.0f} "
-                    f"-> {action or 'idle':7} down={int(mouse.is_down)}"
-                )
+                line = (f"arm={int(state['armed'])} eng={int(engaged)} "
+                        f"band={bc} fish={fx} err={err} "
+                        f"vf={d['vf']:+7.0f} vb={d['vb']:+7.0f} "
+                        f"-> {action or 'idle':7} down={int(mouse.is_down)}")
+                print(line)
+                if ov is not None:
+                    ov.log_line(line)
+
+            # Refresh the overlay a few times a second (main thread).
+            if ov is not None and now - last_ov > 0.06:
+                last_ov = now
+                ov.set_armed(state["armed"])
+                if not state["armed"]:
+                    ov.set_status("idle")
+                elif engaged and minigame_active:
+                    ov.set_status("FISHING")
+                elif engaged:
+                    ov.set_status("fishing (no marker)")
+                else:
+                    ov.set_status("armed - waiting")
+                ov.update()
 
             dt = time.perf_counter() - now
             if dt < frame_time:
@@ -203,6 +227,8 @@ def run(cfg: Config, debug: bool = False) -> None:
     finally:
         mouse.release()
         keyboard.clear_all_hotkeys()
+        if ov is not None:
+            ov.close()
         print("\n[FishingPal] stopped.")
 
 
@@ -235,6 +261,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Palworld auto-fisher")
     parser.add_argument("--config", default=None, help="path to config.json")
     parser.add_argument("--debug", action="store_true", help="print live detection")
+    parser.add_argument("--overlay", action="store_true",
+                        help="show an on-screen status overlay")
     parser.add_argument("--self-test", action="store_true", help="test logic and exit")
     args = parser.parse_args()
 
@@ -244,7 +272,7 @@ def main() -> None:
 
     cfg = Config.load(args.config) if args.config else Config.load()
     try:
-        run(cfg, debug=args.debug)
+        run(cfg, debug=args.debug, overlay=args.overlay)
     except KeyboardInterrupt:
         pass
 
