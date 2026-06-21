@@ -293,7 +293,8 @@ def _correct_image(img, green_s, fish_s, cfg, tag):
     sampling both the line and the icon makes the marker color cover both.
     """
     ax, ay, aw, ah = _select_roi_scaled(
-        f"STEP 1/4  {tag}: box the whole BAR AREA (rough is fine), ENTER  (c=skip)", img)
+        f"STEP 1/4  {tag}: box the whole MINIGAME - green bar + line + the fish "
+        f"icon above it, ENTER  (c=skip)", img)
     if not (aw and ah):
         return False
     area = img[ay:ay + ah, ax:ax + aw]
@@ -317,9 +318,10 @@ def _correct_image(img, green_s, fish_s, cfg, tag):
         g_rng = _range_from(green_s + [gpix])
         f_rng = _range_from(fish_s + new_fish) if (fish_s or new_fish) \
             else (cfg.fish.lower, cfg.fish.upper)
-        band, fxc, gm, fm = detect(area, g_rng, f_rng, cfg.min_band_pixels,
-                                   cfg.min_fish_pixels, cfg.track_in_bar)
-        key = _show(_detection_view(area, band, fxc, gm, fm,
+        band, fxc, gm, _ = detect(area, g_rng, f_rng, cfg.min_band_pixels,
+                                  cfg.min_fish_pixels, cfg.track_in_bar)
+        fm_show = color_mask(area, *f_rng)  # full mask so the icon shows if matched
+        key = _show(_detection_view(area, band, fxc, gm, fm_show,
                                     f"{tag}: AFTER your fix",
                                     "Did this fix it?   Y = keep   R = redo   S = skip"))
         if key in (ord("y"), 13, 32):
@@ -353,13 +355,16 @@ def _review_calibrate(cfg, image_paths, path):
         loc = locate_bar(img, g_cur, f_cur, require_marker=cfg.require_marker,
                          min_fish_pixels=cfg.min_fish_pixels)
         choice = "n"
-        crop = gm = fm = None
+        crop = gm = used = None
         if loc is not None:
             crop = img[loc["top"]:loc["top"] + loc["height"],
                        loc["left"]:loc["left"] + loc["width"]]
-            band, fx, gm, fm = detect(crop, g_cur, f_cur, cfg.min_band_pixels,
-                                      cfg.min_fish_pixels, cfg.track_in_bar)
-            key = _show(_detection_view(crop, band, fx, gm, fm, tag,
+            band, fx, gm, used = detect(crop, g_cur, f_cur, cfg.min_band_pixels,
+                                        cfg.min_fish_pixels, cfg.track_in_bar)
+            # Show the FULL marker mask so the icon is visible if its color
+            # matches; sampling still uses the clean in-bar/icon region (`used`).
+            fm_show = color_mask(crop, *f_cur)
+            key = _show(_detection_view(crop, band, fx, gm, fm_show, tag,
                                         "Correct?   Y = yes   N = fix it   S = skip   Q = stop"))
             if key in (ord("y"), 13, 32):
                 choice = "y"
@@ -374,8 +379,8 @@ def _review_calibrate(cfg, image_paths, path):
             hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
             if int((gm > 0).sum()):
                 green_s.append(hsv[gm > 0])
-            if int((fm > 0).sum()):
-                fish_s.append(hsv[fm > 0])
+            if int((used > 0).sum()):
+                fish_s.append(hsv[used > 0])
             accepted += 1
         elif choice == "s":
             skipped += 1

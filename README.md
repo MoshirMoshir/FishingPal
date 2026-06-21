@@ -28,7 +28,7 @@ python -m venv .venv
 .venv\Scripts\python.exe calibrate.py --live
 
 # 3. fish: run this, switch to Palworld, start fishing, press F6 to arm
-.venv\Scripts\python.exe autofish.py --overlay
+.venv\Scripts\python.exe autofish.py
 ```
 
 **Hotkeys:** **F6** arm/disarm · **F8** quit · **F7** move the overlay.
@@ -212,22 +212,22 @@ widen `region.width` in `config.json`.
 ## Run
 
 ```bash
-python autofish.py            # normal (uses the calibrated region)
-python autofish.py --debug    # live readout of band/fish/action
-python autofish.py --overlay  # small on-screen ARMED/FISHING status (add --debug for a log)
+python autofish.py            # normal: overlay on, uses the calibrated region
+python autofish.py --debug    # live readout of band/fish/action/window
+python autofish.py --nogui    # turn the on-screen overlay off
 ```
 
 1. Switch to Palworld and start fishing.
 2. Press **F6** to arm. With auto-detect on, it engages only while the bar shows.
 3. Press **F6** to disarm, **F8** to quit.
 
-**Overlay (`--overlay`):** a small always-on-top, click-through box shows
-**ARMED/DISARMED** and **FISHING/idle**; with `--debug` it also shows the last few
-log lines, fading with age. Place it with `--overlay-pos` (e.g. `top-left`,
-`center-right`; 9 presets) or press **F7** to drag it anywhere — F7 again locks it
-and remembers the spot. It never grabs the mouse, and if it can't start (e.g. no
-GUI) the bot just runs without it. (tkinter ships with Python on Windows; on Linux
-install `python3-tk`.)
+**Overlay (on by default, `--nogui` to disable):** a small always-on-top,
+click-through box shows **ARMED/DISARMED** and **FISHING/idle**; with `--debug` it
+also shows the last few log lines, fading with age. Place it with `--overlay-pos`
+(e.g. `top-left`, `center-right`; 9 presets) or press **F7** to drag it anywhere —
+F7 again locks it and remembers the spot. It never grabs the mouse, and if it
+can't start (e.g. no GUI) the bot just runs without it. (tkinter ships with Python
+on Windows; on Linux install `python3-tk`.)
 
 The bot watches the fixed `region` you calibrate. It's resolution-independent in
 *color* (so calibration carries across resolutions), but the `region` itself is
@@ -235,9 +235,10 @@ per-resolution — redraw it if you change resolution or HUD scale.
 
 **Tab away safely (opt-in):** the bot can pause whenever the game isn't the
 focused window, so alt-tabbing to a browser won't get clicked on. It's **off by
-default**; turn it on with `--focus-window "Palworld"`. First run `--debug` and
-check the `foreground window = '...'` line to see your game's exact window title,
-then pass that. When enabled, the overlay shows `paused (tab away)` while another
+default**; turn it on with `--focus-window "Pal"`. First run `--debug` and watch
+the `win=...` field (and the `RESUMED/PAUSED (foreground window: ...)` lines) to
+see your game's exact title — Palworld reports as `'Pal  '`, so pass a substring
+like `Pal`. When enabled, the overlay shows `paused (tab away)` while another
 window is in front.
 
 **Multiple monitors:** calibrate the region with `calibrate.py --live` — it now

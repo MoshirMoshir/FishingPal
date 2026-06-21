@@ -211,8 +211,8 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
             # Pause input when the game isn't the focused window (tabbed away).
             focused = is_focused(cfg.focus_title)
             if state["armed"] and focused != prev_focused:
-                print("[FishingPal] " + ("resumed (game focused)" if focused
-                                         else "paused (window not focused)"))
+                print(f"[FishingPal] {'RESUMED' if focused else 'PAUSED'} "
+                      f"(foreground window: {active_window_title()!r})")
             prev_focused = focused
 
             action = None
@@ -240,10 +240,9 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
                 line = (f"arm={int(state['armed'])} eng={int(engaged)} foc={int(focused)} "
                         f"band={bc} fish={fx} err={err} "
                         f"vf={d['vf']:+7.0f} vb={d['vb']:+7.0f} "
-                        f"-> {action or 'idle':7} down={int(mouse.is_down)}")
+                        f"-> {action or 'idle':7} down={int(mouse.is_down)} "
+                        f"win={active_window_title()!r}")
                 print(line)
-                if cfg.focus_title == "":  # help discover the game's window title
-                    print(f"   foreground window = {active_window_title()!r}")
                 if ov is not None:
                     ov.log_line(line)
 
@@ -322,15 +321,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Palworld auto-fisher")
     parser.add_argument("--config", default=None, help="path to config.json")
     parser.add_argument("--debug", action="store_true", help="print live detection")
-    parser.add_argument("--overlay", action="store_true",
-                        help="show an on-screen status overlay")
+    parser.add_argument("--nogui", action="store_true",
+                        help="disable the on-screen status overlay (on by default)")
     parser.add_argument("--overlay-pos", default="top-right", choices=OVERLAY_POSITIONS,
                         help="overlay corner/edge (default top-right); or drag it with F7")
     parser.add_argument("--focus-window", metavar="TITLE", default=None,
-                        help="only act while a window with this title is focused "
-                             "(default 'Palworld')")
-    parser.add_argument("--no-focus-check", action="store_true",
-                        help="act regardless of which window is focused")
+                        help="only act while a window whose title contains TITLE is "
+                             "focused (e.g. 'Pal'); off by default")
     parser.add_argument("--self-test", action="store_true", help="test logic and exit")
     args = parser.parse_args()
 
@@ -339,12 +336,10 @@ def main() -> None:
         return
 
     cfg = Config.load(args.config) if args.config else Config.load()
-    if args.no_focus_check:
-        cfg.focus_title = ""
-    elif args.focus_window is not None:
+    if args.focus_window is not None:
         cfg.focus_title = args.focus_window
     try:
-        run(cfg, debug=args.debug, overlay=args.overlay, overlay_pos=args.overlay_pos)
+        run(cfg, debug=args.debug, overlay=not args.nogui, overlay_pos=args.overlay_pos)
     except KeyboardInterrupt:
         pass
 
