@@ -29,6 +29,10 @@ screen ──mss──► crop ──OpenCV HSV──► green zone center  ┐
 It's a feedback loop running ~120×/second. The `invert_control` flag flips the
 hold/release direction if your setup moves the bar the other way.
 
+The "marker" it tracks is the thin **line inside the bar** (the scored target),
+not the fish icon hovering above it — detection is restricted to the bar's own
+rows so the icon is ignored (`track_in_bar`).
+
 ## Install
 
 Requires **Python 3.9+**. Built for **Windows** (where Palworld runs); the input
@@ -220,6 +224,7 @@ calibrate). Key fields:
 | `pos_smooth` / `vel_smooth` | 0–1 smoothing; **lower = smoother** (use if detection is noisy), higher = snappier. |
 | `adapt` | Self-tune the look-ahead to measured speeds while fishing. |
 | `invert_control` | Set `true` if the bot pushes the bar the **wrong way**. |
+| `track_in_bar` | Track the marker **line inside the bar** (default), not the fish icon floating above it. Set `false` to chase the largest yellow blob anywhere. |
 | `auto_detect` | Only act while a green bar is detected. |
 | `require_marker` | During `--learn`/`--review`, only treat green as the bar if a fish marker is nearby. |
 | `dropout_grace` | Frames to coast through a brief detection dropout. |

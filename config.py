@@ -62,6 +62,10 @@ class Config:
     adapt: bool = True
     # Keep applying the last action through this many dropped-detection frames.
     dropout_grace: int = 6
+    # Track the marker LINE inside the bar (restrict the search to the bar's
+    # rows) rather than the fish icon hovering above it. Set False to track the
+    # largest yellow blob anywhere in the region instead.
+    track_in_bar: bool = True
     # Minimum matching pixels for a detection to count (filters noise).
     min_band_pixels: int = 150
     min_fish_pixels: int = 12
@@ -103,6 +107,7 @@ class Config:
             max_jump_px=float(data.get("max_jump_px", defaults.max_jump_px)),
             adapt=bool(data.get("adapt", defaults.adapt)),
             dropout_grace=int(data.get("dropout_grace", defaults.dropout_grace)),
+            track_in_bar=bool(data.get("track_in_bar", defaults.track_in_bar)),
             min_band_pixels=int(data.get("min_band_pixels", defaults.min_band_pixels)),
             min_fish_pixels=int(data.get("min_fish_pixels", defaults.min_fish_pixels)),
             target_fps=int(data.get("target_fps", defaults.target_fps)),
@@ -128,6 +133,7 @@ class Config:
             "max_jump_px": self.max_jump_px,
             "adapt": self.adapt,
             "dropout_grace": self.dropout_grace,
+            "track_in_bar": self.track_in_bar,
             "min_band_pixels": self.min_band_pixels,
             "min_fish_pixels": self.min_fish_pixels,
             "target_fps": self.target_fps,

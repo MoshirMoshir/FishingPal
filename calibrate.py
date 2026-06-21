@@ -23,7 +23,7 @@ import cv2
 import numpy as np
 
 from config import Config
-from vision import annotate, color_mask, find_band, find_marker_x, locate_bar
+from vision import annotate, color_mask, detect, find_band, find_marker_x, locate_bar
 
 CONTROLS = "FishingPal controls"
 PREVIEW = "FishingPal preview"
@@ -175,8 +175,8 @@ def _learn_from_images(cfg, paths, require_marker, rounds=3):
             report.append((p, "MISS", None, None))
             continue
         crop = img[loc["top"]:loc["top"] + loc["height"], loc["left"]:loc["left"] + loc["width"]]
-        band = find_band(color_mask(crop, *cfg.green.as_tuples()), cfg.min_band_pixels)
-        fx = find_marker_x(color_mask(crop, *cfg.fish.as_tuples()), cfg.min_fish_pixels)
+        band, fx, _, _ = detect(crop, cfg.green.as_tuples(), cfg.fish.as_tuples(),
+                                cfg.min_band_pixels, cfg.min_fish_pixels, cfg.track_in_bar)
         status = "OK" if (band is not None and fx is not None) else "PARTIAL"
         report.append((p, status, band.center if band else None, fx))
     return report
@@ -208,22 +208,21 @@ def _panel(width, lines, lh=22):
     return img
 
 
-def _detection_view(crop, band, fish_x, g_rng, f_rng, title, question):
+def _detection_view(crop, band, fish_x, gm, fm, title, question):
     """A labeled picture of what the detector sees: overlay on top, mask below."""
-    gm, fm = color_mask(crop, *g_rng), color_mask(crop, *f_rng)
     big, s = _scaled(annotate(crop, band, fish_x))
     if band is not None:
         cv2.putText(big, "GREEN ZONE (you control)", (max(2, int(band.left * s)), 16),
                     _FONT, 0.5, (0, 255, 0), 1, cv2.LINE_AA)
     if fish_x is not None:
-        cv2.putText(big, "FISH (target)", (max(2, int(fish_x * s) + 4), 34),
+        cv2.putText(big, "LINE (target, in bar)", (max(2, int(fish_x * s) + 4), 34),
                     _FONT, 0.5, (40, 40, 255), 1, cv2.LINE_AA)
     maskbig, _ = _scaled(cv2.cvtColor(cv2.bitwise_or(gm, fm), cv2.COLOR_GRAY2BGR))
     w = max(big.shape[1], maskbig.shape[1])
     head = _panel(w, [
         (title, (230, 230, 230)),
         (f"green zone: {'FOUND' if band is not None else 'NOT FOUND'}     "
-         f"fish: {'FOUND' if fish_x is not None else 'NOT FOUND'}", (150, 230, 150)),
+         f"line: {'FOUND' if fish_x is not None else 'NOT FOUND'}", (150, 230, 150)),
         ("TOP = screenshot + what it found      BOTTOM = matched pixels (white)",
          (160, 160, 160)),
         (question, (0, 255, 255)),
@@ -287,9 +286,9 @@ def _correct_image(img, green_s, fish_s, cfg, tag):
             f_rng = _range_from(fish_s + ([fpix] if fpix is not None else []))
         else:
             f_rng = (cfg.fish.lower, cfg.fish.upper)
-        band = find_band(color_mask(area, *g_rng), cfg.min_band_pixels)
-        fxc = find_marker_x(color_mask(area, *f_rng), cfg.min_fish_pixels)
-        key = _show(_detection_view(area, band, fxc, g_rng, f_rng,
+        band, fxc, gm, fm = detect(area, g_rng, f_rng, cfg.min_band_pixels,
+                                   cfg.min_fish_pixels, cfg.track_in_bar)
+        key = _show(_detection_view(area, band, fxc, gm, fm,
                                     f"{tag}: AFTER your fix",
                                     "Did this fix it?   Y = keep   R = redo   S = skip"))
         if key in (ord("y"), 13, 32):
@@ -322,13 +321,13 @@ def _review_calibrate(cfg, image_paths, path):
         loc = locate_bar(img, g0, f0, require_marker=cfg.require_marker,
                          min_fish_pixels=cfg.min_fish_pixels)
         choice = "n"
-        crop = None
+        crop = gm = fm = None
         if loc is not None:
             crop = img[loc["top"]:loc["top"] + loc["height"],
                        loc["left"]:loc["left"] + loc["width"]]
-            band = find_band(color_mask(crop, *g0), cfg.min_band_pixels)
-            fx = find_marker_x(color_mask(crop, *f0), cfg.min_fish_pixels)
-            key = _show(_detection_view(crop, band, fx, g0, f0, tag,
+            band, fx, gm, fm = detect(crop, g0, f0, cfg.min_band_pixels,
+                                      cfg.min_fish_pixels, cfg.track_in_bar)
+            key = _show(_detection_view(crop, band, fx, gm, fm, tag,
                                         "Correct?   Y = yes   N = fix it   S = skip   Q = stop"))
             if key in (ord("y"), 13, 32):
                 choice = "y"
@@ -340,7 +339,6 @@ def _review_calibrate(cfg, image_paths, path):
             print(f"{tag}: nothing detected here — mark it by hand.")
 
         if choice == "y":
-            gm, fm = color_mask(crop, *g0), color_mask(crop, *f0)
             hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
             if int((gm > 0).sum()):
                 green_s.append(hsv[gm > 0])
@@ -404,10 +402,8 @@ def _sample_calibrate(cfg, image_paths, path) -> None:
     save = True
     for p, f in frames:
         crop = f[r["top"]:r["top"] + r["height"], r["left"]:r["left"] + r["width"]]
-        gm = color_mask(crop, *cfg.green.as_tuples())
-        fm = color_mask(crop, *cfg.fish.as_tuples())
-        band = find_band(gm, cfg.min_band_pixels)
-        fx = find_marker_x(fm, cfg.min_fish_pixels)
+        band, fx, gm, fm = detect(crop, cfg.green.as_tuples(), cfg.fish.as_tuples(),
+                                  cfg.min_band_pixels, cfg.min_fish_pixels, cfg.track_in_bar)
         overlay = annotate(crop, band, fx)
         masks = cv2.cvtColor(cv2.bitwise_or(gm, fm), cv2.COLOR_GRAY2BGR)
         view = np.vstack([overlay, masks]) if overlay.shape == masks.shape else overlay

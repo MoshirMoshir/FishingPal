@@ -125,6 +125,40 @@ def find_marker_x(mask: np.ndarray, min_pixels: int) -> Optional[float]:
     return float(centroids[i][0])
 
 
+def row_extent(mask: np.ndarray, min_frac: float = 0.4) -> Optional[Tuple[int, int]]:
+    """Top/bottom rows occupied by the dominant horizontal band in `mask`."""
+    profile = (mask > 0).sum(axis=1).astype(np.int32)
+    peak = int(profile.max()) if profile.size else 0
+    if peak == 0:
+        return None
+    rows = np.flatnonzero(profile >= max(1, int(min_frac * peak)))
+    if rows.size == 0:
+        return None
+    return int(rows.min()), int(rows.max())
+
+
+def detect(bgr, green_range, fish_range, min_band_pixels, min_fish_pixels,
+           track_in_bar: bool = True):
+    """Locate the green zone and the marker in a captured region.
+
+    Returns ``(band, fish_x, green_mask, fish_mask)``. When ``track_in_bar`` is
+    set, the marker search is restricted to the green bar's own rows, so it locks
+    onto the line *inside* the bar and ignores the fish icon hovering above it.
+    """
+    green_mask = color_mask(bgr, *green_range)
+    band = find_band(green_mask, min_band_pixels)
+    fish_mask = color_mask(bgr, *fish_range)
+    used = fish_mask
+    if track_in_bar and band is not None:
+        rows = row_extent(green_mask)
+        if rows is not None:
+            top, bot = rows
+            used = fish_mask.copy()
+            used[:top] = 0
+            used[bot + 1:] = 0
+    return band, find_marker_x(used, min_fish_pixels), green_mask, used
+
+
 def locate_bar(
     bgr: np.ndarray,
     green_range,
@@ -243,6 +277,19 @@ def _self_test() -> None:
     noise = np.zeros((120, 760), np.uint8)
     noise[10, 100] = noise[50, 400] = noise[80, 700] = 255
     assert find_band(noise, min_pixels=150) is None, "noise read as a band"
+
+    # Track the LINE inside the bar, not the fish icon hovering above it.
+    GREEN = ([56, 52, 115], [84, 255, 255])
+    FISH = ([13, 45, 118], [41, 255, 255])
+    sc = np.zeros((120, 500, 3), np.uint8)
+    sc[:] = (120, 60, 20)
+    cv2.rectangle(sc, (180, 50), (320, 70), (161, 250, 116), -1)  # green zone, rows 50-70
+    cv2.rectangle(sc, (299, 50), (303, 70), (137, 242, 253), -1)  # line in bar, x~301
+    cv2.circle(sc, (330, 28), 11, (137, 242, 253), -1)           # icon above, x~330 (bigger)
+    _, x_line, _, _ = detect(sc, GREEN, FISH, 150, 8, track_in_bar=True)
+    _, x_icon, _, _ = detect(sc, GREEN, FISH, 150, 8, track_in_bar=False)
+    assert x_line is not None and 297 <= x_line <= 305, f"line track off: {x_line}"
+    assert x_icon is not None and x_icon > 315, f"expected icon (largest blob): {x_icon}"
 
     # locate_bar: pick the fishing bar (has a marker) over a green decoy HUD bar.
     G, Y = (38, 70, 70), (85, 255, 255)

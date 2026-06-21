@@ -120,7 +120,7 @@ class Engagement:
 def run(cfg: Config, debug: bool = False) -> None:
     import keyboard  # lazy: needs OS hooks, only required for live run
 
-    from vision import ScreenGrabber, color_mask, find_band, find_marker_x
+    from vision import ScreenGrabber, detect
 
     grabber = ScreenGrabber(cfg.region)
     mouse = MouseButton()
@@ -156,10 +156,9 @@ def run(cfg: Config, debug: bool = False) -> None:
             now = time.perf_counter()
             bgr = grabber.grab()
 
-            green = color_mask(bgr, *cfg.green.as_tuples())
-            fish = color_mask(bgr, *cfg.fish.as_tuples())
-            band = find_band(green, cfg.min_band_pixels)
-            fish_x = find_marker_x(fish, cfg.min_fish_pixels)
+            band, fish_x, _, _ = detect(
+                bgr, cfg.green.as_tuples(), cfg.fish.as_tuples(),
+                cfg.min_band_pixels, cfg.min_fish_pixels, cfg.track_in_bar)
 
             minigame_active = band is not None and fish_x is not None
             engaged = engagement.update(minigame_active) if cfg.auto_detect else True
