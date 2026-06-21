@@ -15,6 +15,29 @@ the green bar until the fish is caught.
 
 ---
 
+## Quick start
+
+The repo already ships with the Palworld colors, so most people just need a region.
+
+```powershell
+# 1. one-time setup (use a virtualenv)
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# 2. tell it where the bar is (drag a tight box around it, press s, then q)
+.venv\Scripts\python.exe calibrate.py --live
+
+# 3. fish: run this, switch to Palworld, start fishing, press F6 to arm
+.venv\Scripts\python.exe autofish.py --overlay
+```
+
+**Hotkeys:** **F6** arm/disarm · **F8** quit · **F7** move the overlay.
+
+That's it. If detection misbehaves in some scenes, take a few screenshots there
+and run `calibrate.py --review samples/`. Everything below is detail.
+
+---
+
 ## How it works
 
 ```
@@ -193,11 +216,13 @@ python autofish.py --overlay  # small on-screen ARMED/FISHING status (add --debu
 2. Press **F6** to arm. With auto-detect on, it engages only while the bar shows.
 3. Press **F6** to disarm, **F8** to quit.
 
-**Overlay (`--overlay`):** a small always-on-top, click-through box in the
-top-right shows **ARMED/DISARMED** and **FISHING/idle**; with `--debug` it also
-shows the last few log lines, fading with age. It never grabs the mouse, and if
-it can't start (e.g. no GUI) the bot just runs without it. (tkinter ships with
-Python on Windows; on Linux install `python3-tk`.)
+**Overlay (`--overlay`):** a small always-on-top, click-through box shows
+**ARMED/DISARMED** and **FISHING/idle**; with `--debug` it also shows the last few
+log lines, fading with age. Place it with `--overlay-pos` (e.g. `top-left`,
+`center-right`; 9 presets) or press **F7** to drag it anywhere — F7 again locks it
+and remembers the spot. It never grabs the mouse, and if it can't start (e.g. no
+GUI) the bot just runs without it. (tkinter ships with Python on Windows; on Linux
+install `python3-tk`.)
 
 The bot watches the fixed `region` you calibrate. It's resolution-independent in
 *color* (so calibration carries across resolutions), but the `region` itself is
@@ -248,6 +273,7 @@ calibrate). Key fields:
 | `hysteresis_px` | Hold/release switching band. Raise to reduce twitchiness. |
 | `pos_smooth` / `vel_smooth` | 0–1 smoothing; **lower = smoother** (use if detection is noisy), higher = snappier. |
 | `adapt` | Self-tune the look-ahead to measured speeds while fishing. |
+| `band_stability_ratio` | Reject a frame whose green band balloons past this ×median width (a background leak). `<= 1` disables. |
 | `invert_control` | Set `true` if the bot pushes the bar the **wrong way**. |
 | `track_in_bar` | Track the marker **line inside the bar** (default), not the fish icon floating above it. Set `false` to chase the largest yellow blob anywhere. |
 | `auto_detect` | Only act while a green bar is detected. |
