@@ -21,10 +21,10 @@
     "w": 0.34,
     "h": 0.25
   },
-  "capture_scale": 1.0,
+  "capture_scale": 0.5,
   "min_band_pixels": 150,
   "min_fish_pixels": 12,
-  "target_fps": 120,
+  "target_fps": 30,
   "invert_control": false,
   "auto_detect": true,
   "engage_frames": 2,

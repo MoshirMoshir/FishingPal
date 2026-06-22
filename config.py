@@ -93,12 +93,15 @@ class Config:
         "x": 0.33, "y": 0.25, "w": 0.34, "h": 0.25})
     # Downscale the captured area before detection (1.0 = native). 0.5 quarters
     # the pixel work; the bar/line are still found fine. Lower if CPU is high.
-    capture_scale: float = 1.0
+    capture_scale: float = 0.5
     # Minimum matching pixels for a detection to count (filters noise).
     min_band_pixels: int = 150
     min_fish_pixels: int = 12
-    # Loop rate cap. The bar moves fast, so keep this high.
-    target_fps: int = 120
+    # Loop rate cap (the controller is time-based, so this trades CPU for
+    # reaction granularity, not stability). 30 tracks well at well under 1% CPU
+    # with capture_scale=0.5; drop to ~20 for even less, raise if tracking feels
+    # coarse.
+    target_fps: int = 30
     # If the bot pushes the bar the WRONG way, flip this.
     invert_control: bool = False
 

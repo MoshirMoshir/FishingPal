@@ -157,21 +157,24 @@ def find_line_x(mask: np.ndarray, rows: Tuple[int, int], min_pixels: int,
                 near_x: Optional[float] = None) -> Optional[float]:
     """Center x of the solid vertical marker line within the bar's rows.
 
-    The line fills most of the bar's height in one place; background leakage of
-    the same color is scattered (few pixels stacked per column). Requiring a tall
-    per-column fill isolates solid vertical runs. Among those runs, pick the one
-    nearest ``near_x`` if given (continuity tracking — ignore other lines), else
-    the most-solid one. Returns None if no solid vertical run is present.
+    The line is a solid vertical run in one place; background leakage of the same
+    color is scattered (few pixels stacked per column). We isolate the run by
+    requiring a column filled to a large fraction of the TALLEST marker column
+    (``peak``) — deliberately *not* a fraction of the green bar's height, because
+    the marker is often shorter than the safe-zone bar, and tying the bar height
+    in made a clearly-visible short line undetectable. A small absolute floor plus
+    the ``min_pixels`` total-run check still reject scattered same-colored noise.
+    Among the runs, pick the one nearest ``near_x`` if given (continuity tracking),
+    else the most-solid one. Returns None if no solid vertical run is present.
     """
     top, bot = rows
-    height = bot - top + 1
     cover = (mask[top:bot + 1] > 0).sum(axis=0).astype(np.int32)
     if cover.size == 0:
         return None
     peak = int(cover.max())
-    if peak == 0:
+    if peak < 4:  # no column has a real vertical run -> just scattered noise
         return None
-    threshold = max(1, int(solid_frac * height), int(0.5 * peak))
+    threshold = max(4, int(solid_frac * peak))
     qual = np.flatnonzero(cover >= threshold)
     if qual.size == 0:
         return None
@@ -426,6 +429,27 @@ def _self_test() -> None:
         sc2[rng.integers(50, 71), rng.integers(160, 341)] = (137, 242, 253)
     _, x2, _, _ = detect(sc2, GREEN, FISH, 150, 8, track_in_bar=True)
     assert x2 is not None and 247 <= x2 <= 256, f"scatter fooled line detector: {x2}"
+
+    # A marker SHORTER than the green safe-zone bar must still be detected — the
+    # solid-run threshold keys off the marker's own height, not the bar's. (This
+    # was the "I can see the white line but it won't track" bug: a tall bar with a
+    # short, clearly-visible line.)
+    shortm = np.zeros((180, 500, 3), np.uint8)
+    shortm[:] = (120, 60, 20)
+    cv2.rectangle(shortm, (150, 40), (360, 120), (161, 250, 116), -1)  # tall bar, 80px
+    cv2.rectangle(shortm, (298, 72), (303, 96), (137, 242, 253), -1)   # 24px line (~30%)
+    _, xs, _, _ = detect(shortm, GREEN, FISH, 150, 8, track_in_bar=True)
+    assert xs is not None and 297 <= xs <= 305, f"short line in tall bar missed: {xs}"
+
+    # ...but a column of pure noise (no real run) still yields nothing.
+    nun = np.zeros((180, 500, 3), np.uint8)
+    nun[:] = (120, 60, 20)
+    cv2.rectangle(nun, (150, 40), (360, 120), (161, 250, 116), -1)
+    rng2 = np.random.default_rng(1)
+    for _ in range(60):
+        nun[rng2.integers(40, 121), rng2.integers(150, 361)] = (137, 242, 253)
+    _, xn, _, _ = detect(nun, GREEN, FISH, 150, 30, track_in_bar=True)
+    assert xn is None, f"pure scatter should not detect a line: {xn}"
 
     # MinigameTracker: lock onto the solid line at the bar's rows even when it's
     # already OUTSIDE the green zone, follow it by continuity past a background

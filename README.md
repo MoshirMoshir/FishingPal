@@ -255,13 +255,14 @@ the fishing bar (tighter = faster + fewer false hits). Press **F7** again to loc
 the box is converted to window-fractions and saved, so it follows the game even if
 you change resolution. Tighten this if detection is flaky or CPU is high.
 
-**High-res and CPU:** capturing at native 4K is already cheap once F7 tightens the
-box. If you want to trim further, in order of impact: **(1)** tighten the F7 box so
-it brackets just the bar; **(2)** lower `target_fps` (120 → 90 or 60 — the
-controller is time-based, so it stays smooth and this scales CPU almost linearly);
-**(3)** set `"capture_scale": 0.5` in `config.json` to downscale the slice before
-detection (0.5 = a quarter of the pixels); the bar/line are still found fine and
-the pixel thresholds auto-scale with it.
+**High-res and CPU:** the defaults already keep this low — `capture_scale` `0.5`
+(a quarter of the pixels; the bar/line are still found fine and thresholds
+auto-scale) and `target_fps` `30` (the controller is time-based, so a lower rate
+trades reaction granularity, not stability). Together with an F7-tightened box
+that's **under ~1% CPU** even at 4K. Knobs, in order of impact: **(1)** tighten the
+F7 box to just the bar; **(2)** lower `target_fps` further (e.g. 20); **(3)** keep
+`capture_scale` at `0.5` (or `0.25` if you're at very high res). Raise either if
+tracking ever feels coarse.
 
 **See what it sees — `--live`.** If detection fails even though the capture box
 looks dead-on, run `python autofish.py --live`: the overlay gains a small pane
@@ -349,7 +350,7 @@ calibrate). Key fields:
 | `require_marker` | During `--learn`/`--review`, only treat green as the bar if a fish marker is nearby. |
 | `dropout_grace` | Frames to coast through a brief detection dropout. |
 | `engage_frames` / `disengage_frames` | Debounce before engaging/releasing. |
-| `target_fps` | Loop rate cap (keep high; the bar moves fast). |
+| `target_fps` | Loop rate cap. The controller is time-based, so this trades CPU for reaction granularity, not stability. ~30 tracks well at well under 1% CPU; raise if tracking feels coarse. |
 | `arm_hotkey` / `quit_hotkey` | Global hotkeys. |
 
 **If the fish still escapes:** first confirm `--debug` shows steady `band`/`fish`
