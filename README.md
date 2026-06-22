@@ -62,8 +62,9 @@ not the fish icon hovering above it — detection is restricted to the bar's own
 rows so the icon is ignored (`track_in_bar`).
 
 To keep things fast and accurate, it only grabs a **slice of the game window**
-(not the whole desktop) — by default the centre third, top half, where the bar
-appears. Inside that slice it finds the green bar (thin health bars are rejected
+(not the whole desktop) — by default the centre third across, and the 2nd quarter
+from the top (the window split into 4 rows), where the bar appears. Inside that
+slice it finds the green bar (thin health bars are rejected
 via `min_bar_h_frac`), acquires the **solid line at the bar's rows**, then
 **tracks that line by continuity** — following the nearest solid line
 frame-to-frame instead of re-guessing each frame. Because the slice is a
@@ -110,9 +111,9 @@ vs cave, day vs night) and leaks into the masks. The robust fix is to learn the
 UI colors across **several scenes**, not one.
 
 > The built-in defaults already target the Palworld colors — green bar `#74faa1`
-> and fish/line `#fdf289`. The bot also captures the **centre-third / top-half**
-> of the game window by default (where the bar sits); press **F7** to adjust that
-> region to your HUD.
+> and fish/line `#fdf289`. The bot also captures the **centre third / 2nd quarter
+> from the top** of the game window by default (where the bar sits); press **F7**
+> to adjust that region to your HUD.
 
 **Fastest — set colors from hex (`--hex`):** if you know the UI colors, skip the
 screenshots entirely:
@@ -227,17 +228,21 @@ fish leaves the frame, widen the capture area with **F7** (or `capture_frac.w`).
 ```bash
 python autofish.py            # normal: overlay on, captures the game window
 python autofish.py --debug    # live readout of bar/line/focus/status/window
+python autofish.py --live     # overlay shows what detection sees (masks)
 python autofish.py --nogui    # turn the on-screen overlay off
 ```
 
 1. Switch to Palworld and start fishing.
 2. Press **F6** to arm. It captures a slice of the game window, locks onto the bar
-   when a catch starts, and plays it.
+   when a catch starts, and plays it. (Before a window is set, the overlay shows
+   **"Press F5 to set window"** — arming captures the front window automatically,
+   or press **F5** while the game is focused to set it explicitly.)
 3. Press **F6** to disarm, **F8** to quit.
 
 **Window-relative capture (no region to calibrate).** Rather than scan the whole
 desktop, the bot grabs a *fraction* of the focused game window each frame —
-`capture_frac`, defaulting to the **centre third, top half**. Working off a window
+`capture_frac`, defaulting to the **centre third / 2nd quarter from the top**.
+Working off a window
 fraction makes it **resolution- and monitor-independent** (samples taken at 1440p
 keep working at 4K) and keeps CPU low because it processes a small region. The
 window it captures is the one that was in front when you armed; press **F5** while
@@ -251,9 +256,29 @@ the box is converted to window-fractions and saved, so it follows the game even 
 you change resolution. Tighten this if detection is flaky or CPU is high.
 
 **High-res and CPU:** capturing at native 4K is already cheap once F7 tightens the
-box. If you want to trim further, set `"capture_scale": 0.5` in `config.json` to
-downscale the captured slice before detection (0.5 = a quarter of the pixels); the
-bar/line are still found fine, and the pixel thresholds auto-scale with it.
+box. If you want to trim further, in order of impact: **(1)** tighten the F7 box so
+it brackets just the bar; **(2)** lower `target_fps` (120 → 90 or 60 — the
+controller is time-based, so it stays smooth and this scales CPU almost linearly);
+**(3)** set `"capture_scale": 0.5` in `config.json` to downscale the slice before
+detection (0.5 = a quarter of the pixels); the bar/line are still found fine and
+the pixel thresholds auto-scale with it.
+
+**See what it sees — `--live`.** If detection fails even though the capture box
+looks dead-on, run `python autofish.py --live`: the overlay gains a small pane
+showing the detection masks — dim grayscale for context, **green** where the zone
+color matched, **white** where the line color matched, with the locked band/line
+drawn on top. If the bar is visible but there's **no white line**, the line color
+needs a quick recalibrate; if the pane shows the **wrong part of the screen**, the
+capture region/DPI is off (see below).
+
+**Hi-DPI / display scaling (4K at 150%, etc.):** the bot makes itself
+**per-monitor DPI-aware** on startup so window rectangles, the capture grab, and
+the overlay all share one pixel space. Without this, Windows hands back *scaled*
+coordinates and the bot would grab a smaller, offset slice — the bar on screen but
+never detected, with the capture box looking perfectly placed. (This is the usual
+culprit behind "calibrates fine, misses live" after moving from 1440p to a scaled
+4K display. If you'd previously dragged the overlay, its saved spot may shift once
+DPI-aware — just re-place it with **F7**.)
 
 **Overlay (on by default, `--nogui` to disable):** a small always-on-top,
 click-through box shows **ARMED/DISARMED** and **FISHING/idle**; with `--debug` it
@@ -306,7 +331,7 @@ calibrate). Key fields:
 
 | Field | Meaning |
 |-------|---------|
-| `capture_frac` | Slice of the game window to capture, as fractions `x/y/w/h` (0–1). Default centre-third / top-half. Set it visually with **F7**. |
+| `capture_frac` | Slice of the game window to capture, as fractions `x/y/w/h` (0–1). Default centre-third / 2nd-quarter-from-top. Set it visually with **F7**. |
 | `capture_scale` | Downscale the captured slice before detection (`1.0` = native, `0.5` = quarter the pixels). Lower if CPU is high. |
 | `region` | Fallback screen rectangle (`left/top/width/height`, pixels) used only if the window rect can't be read. |
 | `green` / `fish` | HSV `lower`/`upper` bounds for the zone and the marker. |
@@ -338,11 +363,15 @@ it gets twitchy instead, lower `pos_smooth`/`vel_smooth` toward ~0.4 or raise
 - **Clicks do nothing in-game** → run the terminal as Administrator; confirm
   `pydirectinput` installed (`Input backend:` line on startup should say so).
 - **It chases the fish the wrong way** → set `"invert_control": true`.
-- **Never engages** → the capture box is off the bar, or colors are off. Press
-  **F7** and drag/resize the green box over the fishing bar; re-run calibrate and
-  watch `--debug` (band/fish should read numbers, not `none`).
-- **High CPU / misses live but calibrates fine** → tighten the capture box with
-  **F7** so it brackets just the bar, and/or set `"capture_scale": 0.5`.
+- **Never engages** → run `--live` to see what detection sees. Capture box off the
+  bar (wrong scene / DPI) → re-place it with **F7**; bar visible but no white line
+  → recalibrate the line color; either way `--debug` `band`/`line` should read
+  numbers, not `0`.
+- **Misses live but calibrates fine (esp. after 1440p → scaled 4K)** → almost
+  always DPI scaling. The bot is DPI-aware now, so just confirm with `--live` that
+  the pane shows the actual bar; then tighten the **F7** box over it.
+- **High CPU** → tighten the capture box with **F7**, lower `target_fps`
+  (120 → 60), and/or set `"capture_scale": 0.5`.
 - **Overshoots / wobbles** → raise `control_kd` and `hysteresis_px`; tighten the
   capture box (**F7**) so it doesn't pick up other green UI.
 - **Fish outruns the bar** → raise `control_lead`; keep `adapt: true`.

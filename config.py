@@ -87,9 +87,10 @@ class Config:
     # wrongly picked up; lower if the real bar is missed.
     min_bar_h_frac: float = 0.05
     # Capture area as a fraction of the focused game window (x, y, w, h in 0..1).
-    # Default: the centre third, top half — where the bar lives. Adjust with F7.
+    # Default: centre third horizontally; vertically the 2nd quarter from the top
+    # (window split into 4 rows, the bar sits in the upper-middle). Adjust with F7.
     capture_frac: dict = field(default_factory=lambda: {
-        "x": 0.33, "y": 0.0, "w": 0.34, "h": 0.5})
+        "x": 0.33, "y": 0.25, "w": 0.34, "h": 0.25})
     # Downscale the captured area before detection (1.0 = native). 0.5 quarters
     # the pixel work; the bar/line are still found fine. Lower if CPU is high.
     capture_scale: float = 1.0

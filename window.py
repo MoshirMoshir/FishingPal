@@ -7,6 +7,39 @@ bot from clicking on a browser when you alt-tab to look something up.
 from __future__ import annotations
 
 
+def set_dpi_aware():
+    """Make this process per-monitor DPI-aware (Windows).
+
+    Critical for hi-DPI / display-scaling setups (e.g. 4K at 150%): without it
+    Windows *virtualizes* coordinates, so ``GetWindowRect`` and the overlay report
+    scaled "logical" pixels while the screen grab works in real "physical" pixels.
+    The capture box then looks perfectly placed yet the bot grabs a smaller,
+    offset slice — the bar is on screen but never detected. Making the process
+    DPI-aware puts window rects, the overlay, and the grab in the same pixel space.
+
+    Must be called once, before creating the screen grabber or any tk window.
+    No-op (and harmless) off Windows or at 100% scaling.
+    """
+    try:
+        import ctypes
+
+        # Per-Monitor-Aware v2 (Win10 1703+): handles per-monitor scaling best.
+        try:
+            ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+            return True
+        except Exception:
+            pass
+        try:  # Per-Monitor-Aware (Win8.1+)
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)
+            return True
+        except Exception:
+            pass
+        ctypes.windll.user32.SetProcessDPIAware()  # system-DPI-aware (Vista+)
+        return True
+    except Exception:
+        return False
+
+
 def active_window_title():
     """Title of the current foreground window, or None if it can't be read."""
     try:

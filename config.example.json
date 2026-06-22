@@ -17,9 +17,9 @@
   "min_bar_h_frac": 0.05,
   "capture_frac": {
     "x": 0.33,
-    "y": 0.0,
+    "y": 0.25,
     "w": 0.34,
-    "h": 0.5
+    "h": 0.25
   },
   "capture_scale": 1.0,
   "min_band_pixels": 150,

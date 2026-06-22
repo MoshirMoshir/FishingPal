@@ -16,14 +16,16 @@ import time
 
 POSITIONS = ("top-right", "top-left", "bottom-right", "bottom-left",
              "center-right", "center-left", "top-center", "bottom-center", "center")
-_LONGEST_STATUS = "fishing (no marker)"  # widest text, so the box never resizes
+_LONGEST_STATUS = "Press F5 to set window"  # widest text, so the box never resizes
+PREVIEW_W, PREVIEW_H = 240, 96  # size of the --live detection preview (px)
 
 
 class Overlay:
     def __init__(self, debug: bool = False, pos: str = "top-right",
-                 start_xy=None, fade_seconds: float = 4.0):
+                 start_xy=None, fade_seconds: float = 4.0, live: bool = False):
         self.ok = False
         self.debug = debug
+        self.live = live
         self.fade = fade_seconds
         self._logs = []
         self._move = False
@@ -56,9 +58,22 @@ class Overlay:
             self._log = None
             if debug:
                 self._log = tk.Text(self.root, bg=self.bg, bd=0, highlightthickness=0,
-                                    font=("Consolas", 8), wrap="none", height=9, width=46)
-                self._log.pack(fill="both", expand=True, padx=10, pady=(4, 8))
+                                    font=("Consolas", 8), wrap="none", height=9, width=56)
+                self._log.pack(fill="both", expand=True, padx=10, pady=(4, 4))
                 self._log.config(state="disabled")
+
+            # --live: a scaled-down view of what detection sees (masks), below the
+            # log. Reserve its space with a blank image so the box sizes correctly.
+            self._preview = None
+            self._preview_img = None
+            if live:
+                tk.Label(self.root, text="detection view (green=zone  white=line)",
+                         fg="#6b7280", bg=self.bg, font=("Consolas", 7),
+                         anchor="w").pack(fill="x", padx=10)
+                self._preview_img = tk.PhotoImage(width=PREVIEW_W, height=PREVIEW_H)
+                self._preview = tk.Label(self.root, image=self._preview_img,
+                                         bg=self.bg, bd=0)
+                self._preview.pack(padx=10, pady=(2, 8))
 
             # Size to content (so non-debug doesn't have a wide empty right side),
             # then place by keyword or at a remembered drag position.
@@ -256,6 +271,17 @@ class Overlay:
             self._status.config(text=text)
         except Exception:
             self.ok = False
+
+    def set_preview(self, data_b64):
+        """Swap in a new --live detection image (base64-encoded PNG)."""
+        if not self.ok or self._preview is None or not data_b64:
+            return
+        try:
+            img = self._tk.PhotoImage(data=data_b64)
+            self._preview.config(image=img)
+            self._preview_img = img  # keep a ref or tk garbage-collects it
+        except Exception:
+            pass
 
     def log_line(self, text):
         if not self.ok or not self.debug:

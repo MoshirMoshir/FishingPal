@@ -128,14 +128,58 @@ class Engagement:
         return self.engaged
 
 
+def _short_title(s, n=12):
+    """Trim a window title for the compact overlay log line."""
+    s = s if s else "—"
+    return (s[: n - 1] + "…") if len(s) > n else s
+
+
+def build_preview(bgr, green_mask, fish_mask, band, line_x, size=(240, 96)):
+    """Encode 'what detection sees' as a base64 PNG for the --live overlay pane.
+
+    Dim grayscale capture for context, GREEN where the zone color matched, WHITE
+    where the marker color matched, plus the detected band box and tracked line.
+    Reading it: bar visible but no white line -> the line color needs calibrating;
+    the scene itself looks wrong/empty -> the capture region or DPI is off.
+    """
+    import base64
+
+    import cv2
+    import numpy as np
+
+    h, w = bgr.shape[:2]
+    gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+    vis = cv2.cvtColor((gray * 0.35).astype(np.uint8), cv2.COLOR_GRAY2BGR)
+    vis[green_mask > 0] = (60, 200, 60)
+    vis[fish_mask > 0] = (255, 255, 255)
+    if band is not None:
+        cv2.rectangle(vis, (band.left, 0), (band.right, h - 1), (0, 255, 0), 1)
+    if line_x is not None:
+        x = int(line_x)
+        cv2.line(vis, (x, 0), (x, h - 1), (0, 0, 255), 1)
+    # Letterbox into a fixed canvas so the overlay never changes size.
+    cw, ch = size
+    s = min(cw / w, ch / h)
+    nw, nh = max(1, int(w * s)), max(1, int(h * s))
+    small = cv2.resize(vis, (nw, nh), interpolation=cv2.INTER_AREA)
+    canvas = np.zeros((ch, cw, 3), np.uint8)
+    ox, oy = (cw - nw) // 2, (ch - nh) // 2
+    canvas[oy:oy + nh, ox:ox + nw] = small
+    ok, buf = cv2.imencode(".png", canvas)
+    return base64.b64encode(buf.tobytes()).decode("ascii") if ok else None
+
+
 def run(cfg: Config, debug: bool = False, overlay: bool = False,
-        overlay_pos: str = "top-right") -> None:
+        overlay_pos: str = "top-right", live: bool = False) -> None:
     import keyboard  # lazy: needs OS hooks, only required for live run
 
-    import cv2  # only used for the optional downscale
+    import cv2  # the optional downscale + the --live preview
 
     from vision import MinigameTracker, Screen
-    from window import active_window_title, foreground_rect, is_focused
+    from window import (active_window_title, foreground_rect, is_focused,
+                        set_dpi_aware)
+
+    set_dpi_aware()  # put window rects, capture, and overlay in one pixel space
 
     mouse = MouseButton()
     engagement = Engagement(cfg)
@@ -151,7 +195,8 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
     if overlay:
         from overlay import Overlay
 
-        ov = Overlay(debug=debug, pos=overlay_pos, start_xy=cfg.overlay_xy)
+        ov = Overlay(debug=debug or live, pos=overlay_pos, start_xy=cfg.overlay_xy,
+                     live=live)
         if not ov.ok:
             print("[FishingPal] overlay couldn't start; continuing without it.")
             ov = None
@@ -204,7 +249,7 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
     print("Switch to Palworld, start a catch, and press the arm key.\n")
 
     frame_time = 1.0 / max(1, cfg.target_fps)
-    last_log = last_ov = 0.0
+    last_log = last_ov = last_prev = 0.0
     dropout = 0
     prev_engaged = prev_focused = False
     move_applied = False
@@ -215,6 +260,7 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
         while not state["quit"]:
             now = time.perf_counter()
             band = fish_x = action = None
+            gmask = fmask = frame = None  # kept for the --live preview
             minigame_active = False
             focused = is_focused(state["focus"] or "")  # computed always (overlay)
 
@@ -227,7 +273,8 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
                     if scale < 1.0:
                         bgr = cv2.resize(bgr, None, fx=scale, fy=scale,
                                          interpolation=cv2.INTER_AREA)
-                    band, fish_x, _, _ = tracker.update(bgr)
+                    band, fish_x, gmask, fmask = tracker.update(bgr)
+                    frame = bgr
                     minigame_active = fish_x is not None
 
                     engaged = engagement.update(minigame_active) if cfg.auto_detect else True
@@ -272,18 +319,25 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
                 prev_engaged = False
             prev_focused = focused
 
-            status = ("idle" if not state["armed"]
+            status = ("Press F5 to set window"
+                      if state["focus"] is None and not state["armed"]
+                      else "idle" if not state["armed"]
                       else "paused" if not focused
                       else "FISHING" if minigame_active
                       else "waiting")
-            if debug and now - last_log > 0.2:
+            if (debug or live) and now - last_log > 0.2:
                 last_log = now
-                dbg = (f"arm={int(state['armed'])} bar={int(band is not None)} "
-                       f"line={int(minigame_active)} focus={int(focused)} "
-                       f"status={status:8} win={active_window_title()!r}")
-                print(dbg)
+                win_t = active_window_title()
+                focus_t = state["focus"]
+                if debug:
+                    print(f"arm={int(state['armed'])} bar={int(band is not None)} "
+                          f"line={int(minigame_active)} focus={int(focused)} "
+                          f"status={status} win={win_t!r} focus_win={focus_t!r}")
                 if ov is not None:
-                    ov.log_line(dbg)
+                    ov.log_line(f"a{int(state['armed'])} b{int(band is not None)} "
+                                f"l{int(minigame_active)} f{int(focused)} "
+                                f"{status[:8]:8} win={_short_title(win_t)} "
+                                f"fw={_short_title(focus_t)}")
 
             if ov is not None:
                 if state["move"] != move_applied:
@@ -329,6 +383,9 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
                     ov.set_visible(state["move"] or focused)  # hide when tabbed away
                     ov.set_armed(state["armed"])
                     ov.set_status(status)
+                    if live and frame is not None and now - last_prev > 0.12:
+                        last_prev = now
+                        ov.set_preview(build_preview(frame, gmask, fmask, band, fish_x))
                     ov.update()
 
             dt = time.perf_counter() - now
@@ -377,6 +434,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Palworld auto-fisher")
     parser.add_argument("--config", default=None, help="path to config.json")
     parser.add_argument("--debug", action="store_true", help="print live detection")
+    parser.add_argument("--live", action="store_true",
+                        help="show a live detection view (masks) in the overlay")
     parser.add_argument("--nogui", action="store_true",
                         help="disable the on-screen status overlay (on by default)")
     parser.add_argument("--overlay-pos", default="top-right", choices=OVERLAY_POSITIONS,
@@ -395,7 +454,8 @@ def main() -> None:
     if args.focus_window is not None:
         cfg.focus_title = args.focus_window
     try:
-        run(cfg, debug=args.debug, overlay=not args.nogui, overlay_pos=args.overlay_pos)
+        run(cfg, debug=args.debug, overlay=not args.nogui,
+            overlay_pos=args.overlay_pos, live=args.live)
     except KeyboardInterrupt:
         pass
 
