@@ -186,9 +186,9 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
     controller = TrackingController(control_params(cfg))
     green_t, fish_t = cfg.green.as_tuples(), cfg.fish.as_tuples()
     scale = cfg.capture_scale
-    mbp = max(20, int(cfg.min_band_pixels * scale * scale)) if scale < 1 else cfg.min_band_pixels
-    mfp = max(4, int(cfg.min_fish_pixels * scale * scale)) if scale < 1 else cfg.min_fish_pixels
-    tracker = MinigameTracker(green_t, fish_t, mbp, mfp, cfg.min_bar_h_frac)
+    # Detection geometry is all fractions of the captured frame, so it needs no
+    # pixel-threshold scaling — it just works at any resolution / capture_scale.
+    tracker = MinigameTracker(green_t, fish_t, min_bar_h_frac=cfg.min_bar_h_frac)
     screen = Screen()
 
     ov = None

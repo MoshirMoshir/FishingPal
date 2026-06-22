@@ -54,22 +54,31 @@ screen ──mss──► crop ──OpenCV HSV──► green zone center  ┐
    |error| small                  ──► micro-tap to hover
 ```
 
-It's a feedback loop running ~120×/second. The `invert_control` flag flips the
-hold/release direction if your setup moves the bar the other way.
+It's a feedback loop running tens of times a second. The `invert_control` flag
+flips the hold/release direction if your setup moves the bar the other way.
 
-The "marker" it tracks is the thin **line inside the bar** (the scored target),
-not the fish icon hovering above it — detection is restricted to the bar's own
-rows so the icon is ignored (`track_in_bar`).
+**Detection is geometric and resolution-independent.** It looks for the shape of
+the minigame, not for pixel counts: a **wide, horizontal green bar** paired with a
+**yellow marker** (the line crossing the bar, plus the **fish icon** hovering
+right above it). Everything is expressed as a *fraction* of the captured frame, so
+the same calibration works at any resolution or `capture_scale`. Concretely, each
+frame it:
+1. finds green blobs and keeps the ones shaped like the bar — wide, not too tall,
+   horizontal aspect — which **rejects health bars** (vertical/sideways green) and
+   other HUD by shape;
+2. for each candidate, sums the yellow mask per column across the bar's rows
+   *extended upward to include the fish icon*; the line and icon stack at the same
+   x, so that column dominates — robust even when the thin line alone is faint;
+3. requires that pairing to exist (green bar **and** a marker), then tracks the
+   marker's x by continuity, preferring the one nearest last frame.
 
-To keep things fast and accurate, it only grabs a **slice of the game window**
-(not the whole desktop) — by default the centre third across, and the 2nd quarter
-from the top (the window split into 4 rows), where the bar appears. Inside that
-slice it finds the green bar (thin health bars are rejected
-via `min_bar_h_frac`), acquires the **solid line at the bar's rows**, then
-**tracks that line by continuity** — following the nearest solid line
-frame-to-frame instead of re-guessing each frame. Because the slice is a
-*fraction* of the window, the same calibration works at any resolution; press
-**F7** to drag/resize that slice to fit your HUD.
+Because the detector re-runs from scratch every frame, it **always re-acquires** —
+losing the line for a moment (or moving around) can't leave it permanently stuck.
+
+To keep things fast and accurate it only grabs a **slice of the game window** (not
+the whole desktop) — by default the centre third across, 2nd quarter from the top
+(the window split into 4 rows), where the bar appears. Press **F7** to drag/resize
+that slice to fit your HUD.
 
 ## Install
 
@@ -172,8 +181,8 @@ green zone and line were `FOUND`. Then:
   actually worked.
 
 > The boxes only sample **color** (the green range and the line/marker range);
-> *position* is found at runtime by shape — the solid vertical line within the
-> bar's rows. The boxes just teach it what colors to look for.
+> *position* is found at runtime by shape — a horizontal green bar paired with the
+> yellow marker. The boxes just teach it what colors to look for.
 - **s** skip, **q** stop.
 
 So you're only ever boxing two things: the **green safe-zone bar**, and the
@@ -343,8 +352,8 @@ calibrate). Key fields:
 | `adapt` | Self-tune the look-ahead to measured speeds while fishing. |
 | `band_stability_ratio` | Reject a frame whose green band balloons past this ×median width (a background leak). `<= 1` disables. |
 | `invert_control` | Set `true` if the bot pushes the bar the **wrong way**. |
-| `track_in_bar` | Track the marker **line inside the bar** (default), not the fish icon floating above it. Set `false` to chase the largest yellow blob anywhere. |
-| `min_bar_h_frac` | The minigame bar must be at least this fraction of the captured slice's height — rejects thin health bars / background green. Raise if a thin bar gets picked up; lower if the real bar is missed. |
+| `track_in_bar` | Only affects the **calibrate** detection preview now; the live bot always pairs the green bar with the line + fish icon. |
+| `min_bar_h_frac` | The green bar must be at least this fraction of the captured slice's height — rejects thin background green. (Vertical/sideways health bars are rejected separately, by aspect.) Lower if the real bar is missed. |
 | `focus_title` | Pin a focus window by title (empty = capture it on arm; F5 to change). |
 | `auto_detect` | Only act while a green bar is detected. |
 | `require_marker` | During `--learn`/`--review`, only treat green as the bar if a fish marker is nearby. |
