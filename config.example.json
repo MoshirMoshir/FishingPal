@@ -39,6 +39,7 @@
   "dropout_grace": 6,
   "band_stability_ratio": 1.6,
   "track_in_bar": true,
+  "min_bar_h_frac": 0.25,
   "require_icon": false,
   "min_band_pixels": 150,
   "min_fish_pixels": 12,

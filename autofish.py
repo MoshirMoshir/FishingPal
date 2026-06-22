@@ -132,13 +132,15 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
         overlay_pos: str = "top-right") -> None:
     import keyboard  # lazy: needs OS hooks, only required for live run
 
-    from vision import ScreenGrabber, detect
+    from vision import MinigameTracker, ScreenGrabber
     from window import active_window_title, is_focused
 
     grabber = ScreenGrabber(cfg.region)
     mouse = MouseButton()
     engagement = Engagement(cfg)
     controller = TrackingController(control_params(cfg))
+    tracker = MinigameTracker(cfg.green.as_tuples(), cfg.fish.as_tuples(),
+                              cfg.min_band_pixels, cfg.min_fish_pixels, cfg.min_bar_h_frac)
 
     ov = None
     if overlay:
@@ -180,6 +182,7 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
     prev_engaged = False
     prev_focused = True
     move_applied = False
+    session_focus = None  # window captured on first fishing (no persistence)
     widths = deque(maxlen=20)  # recent band widths, for the stability gate
 
     try:
@@ -187,14 +190,10 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
             now = time.perf_counter()
             bgr = grabber.grab()
 
-            band, fish_x, _, _ = detect(
-                bgr, cfg.green.as_tuples(), cfg.fish.as_tuples(),
-                cfg.min_band_pixels, cfg.min_fish_pixels, cfg.track_in_bar,
-                require_icon=cfg.require_icon)
+            band, fish_x, _, _ = tracker.update(bgr)
+            minigame_active = fish_x is not None  # locked onto the line
 
-            minigame_active = band is not None and fish_x is not None
             engaged = engagement.update(minigame_active) if cfg.auto_detect else True
-
             if engaged and not prev_engaged:
                 print("[FishingPal] minigame detected -> "
                       + ("controlling" if state["armed"] else "press F6 to arm"))
@@ -208,11 +207,18 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
                 stable = band_trustworthy(band.width, median_w, cfg.band_stability_ratio)
                 widths.append(band.width)
 
-            # Pause input when the game isn't the focused window (tabbed away).
-            focused = is_focused(cfg.focus_title)
+            # Session focus: the first time we start fishing while armed, remember
+            # whatever window is in front (unless a static --focus-window was set).
+            if (state["armed"] and minigame_active and session_focus is None
+                    and not cfg.focus_title):
+                session_focus = active_window_title()
+                if session_focus:
+                    print(f"[FishingPal] focus locked to {session_focus!r} this session")
+            effective_focus = cfg.focus_title or (session_focus or "")
+            focused = is_focused(effective_focus)
             if state["armed"] and focused != prev_focused:
                 print(f"[FishingPal] {'RESUMED' if focused else 'PAUSED'} "
-                      f"(foreground window: {active_window_title()!r})")
+                      f"(foreground: {active_window_title()!r})")
             prev_focused = focused
 
             action = None
@@ -231,20 +237,18 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
                 dropout = 0
                 widths.clear()
 
-            if debug and now - last_log > 0.15:
+            status = ("idle" if not state["armed"]
+                      else "paused" if not focused
+                      else "FISHING" if minigame_active
+                      else "waiting")
+            if debug and now - last_log > 0.2:
                 last_log = now
-                d = controller.debug
-                bc = f"{band.center:6.1f}" if band else "  none"
-                fx = f"{fish_x:6.1f}" if fish_x is not None else "  none"
-                err = f"{fish_x - band.center:+6.1f}" if minigame_active else "    --"
-                line = (f"arm={int(state['armed'])} eng={int(engaged)} foc={int(focused)} "
-                        f"band={bc} fish={fx} err={err} "
-                        f"vf={d['vf']:+7.0f} vb={d['vb']:+7.0f} "
-                        f"-> {action or 'idle':7} down={int(mouse.is_down)} "
-                        f"win={active_window_title()!r}")
-                print(line)
+                dbg = (f"arm={int(state['armed'])} bar={int(band is not None)} "
+                       f"line={int(minigame_active)} focus={int(focused)} "
+                       f"status={status:8} win={active_window_title()!r}")
+                print(dbg)
                 if ov is not None:
-                    ov.log_line(line)
+                    ov.log_line(dbg)
 
             # Overlay: apply F7 move-mode transitions and refresh (main thread).
             if ov is not None:
@@ -262,17 +266,10 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
                 refresh = 0.02 if state["move"] else 0.06
                 if now - last_ov > refresh:
                     last_ov = now
+                    # Hide the overlay once a focus window is set and we've left it.
+                    ov.set_visible(state["move"] or not effective_focus or focused)
                     ov.set_armed(state["armed"])
-                    if not state["armed"]:
-                        ov.set_status("idle")
-                    elif not focused:
-                        ov.set_status("paused (tab away)")
-                    elif engaged and minigame_active:
-                        ov.set_status("FISHING")
-                    elif engaged:
-                        ov.set_status("fishing (no marker)")
-                    else:
-                        ov.set_status("armed - waiting")
+                    ov.set_status(status)
                     ov.update()
 
             dt = time.perf_counter() - now

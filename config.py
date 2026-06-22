@@ -81,6 +81,10 @@ class Config:
     # rows) rather than the fish icon hovering above it. Set False to track the
     # largest yellow blob anywhere in the region instead.
     track_in_bar: bool = True
+    # The minigame bar must be at least this fraction of the region's height —
+    # rejects thin health bars / background green of the same color. Raise if a
+    # thin green bar is being picked up; lower if the real bar is missed.
+    min_bar_h_frac: float = 0.25
     # Require the fish icon above the bar to confirm a real minigame (filters out
     # false positives like green foliage while walking). Only enable this once
     # your `region` includes the strip *above* the bar where the icon sits, or it
@@ -137,6 +141,7 @@ class Config:
             band_stability_ratio=float(
                 data.get("band_stability_ratio", defaults.band_stability_ratio)),
             track_in_bar=bool(data.get("track_in_bar", defaults.track_in_bar)),
+            min_bar_h_frac=float(data.get("min_bar_h_frac", defaults.min_bar_h_frac)),
             require_icon=bool(data.get("require_icon", defaults.require_icon)),
             min_band_pixels=int(data.get("min_band_pixels", defaults.min_band_pixels)),
             min_fish_pixels=int(data.get("min_fish_pixels", defaults.min_fish_pixels)),
@@ -167,6 +172,7 @@ class Config:
             "dropout_grace": self.dropout_grace,
             "band_stability_ratio": self.band_stability_ratio,
             "track_in_bar": self.track_in_bar,
+            "min_bar_h_frac": self.min_bar_h_frac,
             "require_icon": self.require_icon,
             "min_band_pixels": self.min_band_pixels,
             "min_fish_pixels": self.min_fish_pixels,

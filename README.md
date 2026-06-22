@@ -24,12 +24,15 @@ The repo already ships with the Palworld colors, so most people just need a regi
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 
-# 2. tell it where the bar is (drag a tight box around it, press s, then q)
-.venv\Scripts\python.exe calibrate.py --live
+# 2. take a full-screen screenshot mid-minigame, then set the region/colors
+#    (drag a box from the icon down through the bar, press s, then q)
+.venv\Scripts\python.exe calibrate.py --image shot.png
 
 # 3. fish: run this, switch to Palworld, start fishing, press F6 to arm
 .venv\Scripts\python.exe autofish.py
 ```
+
+Tip: include the strip **above** the bar (the fish icon) in the region box.
 
 **Hotkeys:** **F6** arm/disarm · **F8** quit · **F7** move the overlay.
 
@@ -55,6 +58,12 @@ hold/release direction if your setup moves the bar the other way.
 The "marker" it tracks is the thin **line inside the bar** (the scored target),
 not the fish icon hovering above it — detection is restricted to the bar's own
 rows so the icon is ignored (`track_in_bar`).
+
+To avoid being fooled by background, it **acquires** the minigame by its start
+pattern — a green bar of the expected height (thin health bars are rejected via
+`min_bar_h_frac`) with the line *inside* it — then **tracks that line by
+continuity**, following the nearest solid line frame-to-frame instead of
+re-guessing each frame.
 
 ## Install
 
@@ -191,9 +200,6 @@ dark scenes** — exactly what fixes "works where I calibrated, misreads elsewhe
    **red line** sits on the fish/line marker.
 5. Press **s** to save `config.json`, then **q** to quit.
 
-**Alternative — live:** `python calibrate.py --live` grabs your current screen
-instead (handy for positioning the region against static HUD elements).
-
 **No-window — `--auto`:** for headless OpenCV (or to skip the trackbars), let the
 tool find the bar for you and write `config.json` automatically:
 
@@ -233,17 +239,12 @@ The bot watches the fixed `region` you calibrate. It's resolution-independent in
 *color* (so calibration carries across resolutions), but the `region` itself is
 per-resolution — redraw it if you change resolution or HUD scale.
 
-**Tab away safely (opt-in):** the bot can pause whenever the game isn't the
-focused window, so alt-tabbing to a browser won't get clicked on. It's **off by
-default**; turn it on with `--focus-window "Pal"`. First run `--debug` and watch
-the `win=...` field (and the `RESUMED/PAUSED (foreground window: ...)` lines) to
-see your game's exact title — Palworld reports as `'Pal  '`, so pass a substring
-like `Pal`. When enabled, the overlay shows `paused (tab away)` while another
-window is in front.
-
-**Multiple monitors:** calibrate the region with `calibrate.py --live` — it now
-captures the whole virtual desktop, so you can box the bar even when Palworld is
-on a second screen, and the bot captures the right monitor.
+**Tab away safely (automatic):** the first time you start fishing while armed, the
+bot remembers whichever window is in front and only acts while *that* window is
+focused — so alt-tabbing to a browser pauses it and **the overlay hides itself**,
+then both come back when you return to the game. No setup; it resets each run.
+To pin a specific window instead, pass `--focus-window "Pal"` (run `--debug` and
+read the `win=...` field to see the exact title — Palworld reports as `'Pal  '`).
 
 ## The controller
 
@@ -293,6 +294,7 @@ calibrate). Key fields:
 | `band_stability_ratio` | Reject a frame whose green band balloons past this ×median width (a background leak). `<= 1` disables. |
 | `invert_control` | Set `true` if the bot pushes the bar the **wrong way**. |
 | `track_in_bar` | Track the marker **line inside the bar** (default), not the fish icon floating above it. Set `false` to chase the largest yellow blob anywhere. |
+| `min_bar_h_frac` | The minigame bar must be at least this fraction of the region height — rejects thin health bars / background green. Raise if a thin bar gets picked up; lower if the real bar is missed. |
 | `require_icon` | Only count a detection when the **fish icon** above the bar is present (filters false positives like grass while walking). **Off by default** — only enable it if your `region` includes the strip *above* the bar where the icon sits, or it will never engage. |
 | `focus_title` | Only act while a window with this title is focused (default `Palworld`; empty = always). |
 | `auto_detect` | Only act while a green bar is detected. |

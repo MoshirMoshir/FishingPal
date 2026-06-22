@@ -27,6 +27,7 @@ class Overlay:
         self.fade = fade_seconds
         self._logs = []
         self._move = False
+        self._visible = True
         self._off = (0, 0)
         try:
             import tkinter as tk
@@ -135,6 +136,20 @@ class Overlay:
             return [self.root.winfo_x(), self.root.winfo_y()]
         except Exception:
             return None
+
+    def set_visible(self, show):
+        """Show/hide the overlay (used to hide it when you tab away)."""
+        if not self.ok or show == self._visible:
+            return
+        try:
+            if show:
+                self.root.deiconify()
+                self.root.attributes("-topmost", True)
+            else:
+                self.root.withdraw()
+            self._visible = show
+        except Exception:
+            self.ok = False
 
     # -- status / logs (main thread only) --------------------------------
     def set_armed(self, armed):

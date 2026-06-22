@@ -1,17 +1,15 @@
-"""Interactive calibration for FishingPal.
+"""Calibration for FishingPal.
 
-Pick the fishing-bar region and tune the green / fish color ranges, then save to
-config.json. Two modes:
+Work from *full-screen screenshots* taken at your native resolution while the
+fishing minigame is on screen (so a region maps 1:1 to live capture). Main modes:
 
-    python calibrate.py --image shot.png   # from a full-screen screenshot (best)
-    python calibrate.py --live             # from a live screen capture
+    python calibrate.py --review shots/      # confirm/hand-fix detection (best)
+    python calibrate.py --learn shots/       # auto-learn colors, no clicking
+    python calibrate.py --hex green=#74faa1 fish=#fdf289
+    python calibrate.py --image shot.png     # trackbar tuner for one screenshot
 
-In --image mode, use a *full-screen* screenshot taken at your native resolution
-(e.g. while the fishing minigame is on screen) so the region maps 1:1 to live
-capture.
-
-Keys:  s = save config.json    r = reset color ranges    q / Esc = quit
-Requires opencv-python (the GUI build, not the headless one).
+Keys (trackbar tuner):  s = save   r = reset color ranges   q / Esc = quit
+The GUI modes need opencv-python (not the headless build).
 """
 from __future__ import annotations
 
@@ -45,18 +43,6 @@ def _persist(cfg, path, colors=False, region=False):
 CONTROLS = "FishingPal controls"
 PREVIEW = "FishingPal preview"
 CHANNELS = ("H", "S", "V")
-
-
-def _grab_full_monitor():
-    import mss
-
-    sct = mss.mss()
-    # monitors[0] is the whole virtual desktop (all monitors), so you can select
-    # the bar even when Palworld is on a second screen. Its left/top may be
-    # negative; callers offset by it to get absolute coordinates.
-    mon = sct.monitors[0]
-    img = cv2.cvtColor(np.asarray(sct.grab(mon)), cv2.COLOR_BGRA2BGR)
-    return img, mon
 
 
 def _add_color_trackbars(prefix: str, rng):
@@ -522,7 +508,6 @@ def _auto_calibrate(cfg, frame, origin, live, path) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description="Calibrate FishingPal")
     ap.add_argument("--image", help="full-screen screenshot to calibrate from")
-    ap.add_argument("--live", action="store_true", help="calibrate from live screen capture")
     ap.add_argument("--sample", nargs="+", metavar="IMG",
                     help="scene-robust mode: sample the bar/fish colors across one "
                          "or more full-screen screenshots (use different scenes!)")
@@ -588,15 +573,12 @@ def main() -> None:
         _sample_calibrate(cfg, args.sample, args.config)
         return
 
-    if args.image:
-        frame = cv2.imread(args.image)
-        if frame is None:
-            raise SystemExit(f"could not read image: {args.image}")
-        live = False
-    else:
-        frame, mon = _grab_full_monitor()
-        origin = (mon["left"], mon["top"])
-        live = True
+    if not args.image:
+        raise SystemExit("calibrate needs a screenshot: pass --image shot.png "
+                         "(or use --review / --sample / --learn / --hex).")
+    frame = cv2.imread(args.image)
+    if frame is None:
+        raise SystemExit(f"could not read image: {args.image}")
 
     # Headless OpenCV (or --auto): skip the interactive windows entirely.
     if args.auto or not _gui_available():
@@ -605,7 +587,7 @@ def main() -> None:
                   "Running auto-calibration. For the interactive tuner instead, run:\n"
                   "  pip uninstall -y opencv-python-headless opencv-python\n"
                   "  pip install opencv-python\n")
-        _auto_calibrate(cfg, frame, origin, live, args.config)
+        _auto_calibrate(cfg, frame, origin, False, args.config)
         return
 
     # 1) Pick the region bracketing the horizontal fishing bar (scaled to fit,
@@ -629,19 +611,10 @@ def main() -> None:
     _add_color_trackbars("green", cfg.green)
     _add_color_trackbars("fish", cfg.fish)
 
-    grabber = None
-    if live:
-        from vision import ScreenGrabber
-
-        grabber = ScreenGrabber(cfg.region)
-
     print("Tune the trackbars until the green box hugs the safe zone and the red "
           "line sits on the fish.  s=save  r=reset  q=quit")
     while True:
-        if live:
-            crop = grabber.grab()
-        else:
-            crop = frame[y:y + h, x:x + w]
+        crop = frame[y:y + h, x:x + w]
 
         g_lo, g_hi = _read_color("green")
         f_lo, f_hi = _read_color("fish")
