@@ -25,14 +25,14 @@ python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 
 # 2. take a full-screen screenshot mid-minigame, then set the region/colors
-#    (drag a box from the icon down through the bar, press s, then q)
+#    (drag a box around the whole bar, press s, then q)
 .venv\Scripts\python.exe calibrate.py --image shot.png
 
 # 3. fish: run this, switch to Palworld, start fishing, press F6 to arm
 .venv\Scripts\python.exe autofish.py
 ```
 
-Tip: include the strip **above** the bar (the fish icon) in the region box.
+Tip: make the box span the **full width** of the bar so the line stays in frame.
 
 **Hotkeys:** **F6** arm/disarm · **F8** quit · **F7** move the overlay.
 
@@ -156,17 +156,16 @@ typically only hand-fix the first few, then just confirm the rest.
 Each shot pops up a labeled view — **top** is the screenshot with what it found
 (a green box on the **GREEN ZONE** you control, a red line on the **FISH**),
 **bottom** is the matched-pixels mask (white = matched). A header says whether the
-zone/fish were `FOUND`. Then:
+green zone and line were `FOUND`. Then:
 - **y / Enter** — correct; keep these colors.
-- **n** — wrong (or a `MISS`): a guided fix — box the **whole bar area** (rough),
-  then on a zoomed view box the **green zone**, the **line inside the bar**, and
-  the **fish icon above the bar**. It re-detects and shows the result so you can
-  **Y = keep / R = redo / S = skip** — you confirm the fix actually worked.
+- **n** — wrong (or a `MISS`): a guided fix — box the **bar area** (rough), then
+  on a zoomed view box the **green zone** and the **line**. It re-detects and shows
+  the result so you can **Y = keep / R = redo / S = skip** — you confirm the fix
+  actually worked.
 
-> The boxes only sample **color** (the green range and the marker range);
-> *position* is found at runtime by shape — the solid line in the bar and the icon
-> above it. Boxing both the line and the icon makes the marker color cover both,
-> which is what helps the stubborn scenes lock.
+> The boxes only sample **color** (the green range and the line/marker range);
+> *position* is found at runtime by shape — the solid vertical line within the
+> bar's rows. The boxes just teach it what colors to look for.
 - **s** skip, **q** stop.
 
 So you're only ever boxing two things: the **green safe-zone bar**, and the
@@ -295,7 +294,6 @@ calibrate). Key fields:
 | `invert_control` | Set `true` if the bot pushes the bar the **wrong way**. |
 | `track_in_bar` | Track the marker **line inside the bar** (default), not the fish icon floating above it. Set `false` to chase the largest yellow blob anywhere. |
 | `min_bar_h_frac` | The minigame bar must be at least this fraction of the region height — rejects thin health bars / background green. Raise if a thin bar gets picked up; lower if the real bar is missed. |
-| `require_icon` | Only count a detection when the **fish icon** above the bar is present (filters false positives like grass while walking). **Off by default** — only enable it if your `region` includes the strip *above* the bar where the icon sits, or it will never engage. |
 | `focus_title` | Only act while a window with this title is focused (default `Palworld`; empty = always). |
 | `auto_detect` | Only act while a green bar is detected. |
 | `require_marker` | During `--learn`/`--review`, only treat green as the bar if a fish marker is nearby. |

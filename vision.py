@@ -184,35 +184,13 @@ def find_line_x(mask: np.ndarray, rows: Tuple[int, int], min_pixels: int,
     return float((np.arange(left, right + 1) * seg).sum() / seg.sum())
 
 
-def find_icon_x(fish_mask: np.ndarray, bar_rows: Tuple[int, int], min_pixels: int,
-                min_width: int = 12) -> Optional[float]:
-    """Center x of the fish icon hovering just above the bar.
-
-    The icon is a wide (~100px) solid shape of the marker color sitting above the
-    bar, centered on the line. Searching the band of rows just above the bar for
-    the widest horizontal cluster finds it — a big, distinctive landmark that the
-    thin line and scattered background can't fake. Returns None if absent.
-    """
-    top, bot = bar_rows
-    search = max(20, int(0.6 * (bot - top + 1)))
-    icon_top = max(0, top - search)
-    if icon_top >= top:
-        return None
-    band = find_band(fish_mask[icon_top:top], min_pixels)
-    if band is None or band.width < max(min_width, fish_mask.shape[1] // 16):
-        return None
-    return band.center
-
-
 def detect(bgr, green_range, fish_range, min_band_pixels, min_fish_pixels,
-           track_in_bar: bool = True, require_icon: bool = False):
-    """Locate the green zone and the marker in a captured region.
+           track_in_bar: bool = True):
+    """Locate the green zone and the line marker in a captured region.
 
-    Returns ``(band, fish_x, green_mask, fish_mask)``. With ``track_in_bar`` the
-    marker is the solid vertical line inside the bar's rows, falling back to the
-    fish icon above the bar when the line can't be read. With ``require_icon`` a
-    detection only counts when that icon is present — a strong filter against
-    false positives (e.g. green foliage while walking).
+    Returns ``(band, line_x, green_mask, fish_mask)``. With ``track_in_bar`` the
+    marker is the solid vertical line within the bar's own rows (so background of
+    the same color, at other heights, is ignored).
     """
     green_mask = color_mask(bgr, *green_range)
     band = find_band(green_mask, min_band_pixels)
@@ -221,38 +199,30 @@ def detect(bgr, green_range, fish_range, min_band_pixels, min_fish_pixels,
         rows = row_extent(green_mask)
         if rows is not None:
             top, bot = rows
-            line_x = find_line_x(fish_mask, rows, min_fish_pixels)
-            icon_x = find_icon_x(fish_mask, rows, min_fish_pixels)
-            fish_x = line_x if line_x is not None else icon_x
-            if require_icon and icon_x is None:
-                fish_x = None
-            search = max(20, int(0.6 * (bot - top + 1)))
             used = fish_mask.copy()
-            used[:max(0, top - search)] = 0
+            used[:top] = 0
             used[bot + 1:] = 0
-            return band, fish_x, green_mask, used
+            return band, find_line_x(fish_mask, rows, min_fish_pixels), green_mask, used
     return band, find_marker_x(fish_mask, min_fish_pixels), green_mask, fish_mask
 
 
 class MinigameTracker:
-    """Acquire the minigame by its start pattern — a green bar of the expected
-    height with the line within it — then follow *that* line by continuity, so
-    background lines/noise and thin health bars (same green, much thinner) can't
-    steal the track. Stateful; call reset() between catches/sessions.
+    """Find the minigame's green bar (of the expected height, so thin health bars
+    and background green are rejected), then lock onto the solid vertical line at
+    the bar's rows and follow *that* line by continuity — so background lines and
+    noise can't steal the track. Stateful; call reset() between catches/sessions.
 
     update() returns ``(band, line_x, green_mask, fish_mask)``; ``line_x`` is the
-    tracked line (None until the start pattern is seen / while briefly lost).
+    tracked line (None while no line is found / briefly lost).
     """
 
     def __init__(self, green_range, fish_range, min_band_pixels, min_fish_pixels,
-                 min_bar_h_frac=0.25, acquire_margin_frac=0.15, max_jump_frac=0.6,
-                 track_grace=5):
+                 min_bar_h_frac=0.25, max_jump_frac=0.6, track_grace=5):
         self.green_range = green_range
         self.fish_range = fish_range
         self.min_band_pixels = min_band_pixels
         self.min_fish_pixels = min_fish_pixels
         self.min_bar_h_frac = min_bar_h_frac
-        self.acquire_margin_frac = acquire_margin_frac
         self.max_jump_frac = max_jump_frac
         self.track_grace = track_grace
         self.reset()
@@ -277,10 +247,10 @@ class MinigameTracker:
             return band, None, green_mask, fish_mask
 
         if self.tracked_x is None:
-            # ACQUIRE: a solid line within the green bar == the minigame start.
-            x = find_line_x(fish_mask, rows, self.min_fish_pixels, near_x=band.center)
-            margin = self.acquire_margin_frac * band.width
-            if x is not None and band.left - margin <= x <= band.right + margin:
+            # ACQUIRE: the strongest solid line anywhere at the bar's rows. The
+            # line roams the whole bar, so we don't require it inside the zone.
+            x = find_line_x(fish_mask, rows, self.min_fish_pixels)
+            if x is not None:
                 self.tracked_x = x
                 self._misses = 0
                 return band, x, green_mask, fish_mask
@@ -357,9 +327,8 @@ def locate_bar(
         return None
     x, y, w, h = best
     cx = x + w / 2.0
-    # Extend well above the bar so the fish icon (and its gap) is in frame, plus
-    # a little below — so the icon can be detected/sampled, not just the bar.
-    above = max(int(1.2 * h), 24)
+    # Pad above and below the bar a little so the region isn't clipped too tight.
+    above = max(int(0.8 * h), 20)
     below = max(int(0.6 * h), 12)
     region_w = min(0.60 * w_img, max(0.35 * w_img, w * 4.0))
     region_h = min(int(0.30 * h_img), h + above + below)
@@ -446,28 +415,9 @@ def _self_test() -> None:
     _, x2, _, _ = detect(sc2, GREEN, FISH, 150, 8, track_in_bar=True)
     assert x2 is not None and 247 <= x2 <= 256, f"scatter fooled line detector: {x2}"
 
-    # Fish icon above the bar: used as a position fallback when the line is
-    # unreadable, and required to confirm a real minigame.
-    sc3 = np.zeros((140, 500, 3), np.uint8)
-    sc3[:] = (120, 60, 20)
-    cv2.rectangle(sc3, (160, 70), (340, 95), (161, 250, 116), -1)   # green zone rows 70-95
-    cv2.rectangle(sc3, (200, 48), (300, 60), (137, 242, 253), -1)   # icon above, center x~250
-    # no usable line, but the icon gives the position
-    _, x_fb, _, _ = detect(sc3, GREEN, FISH, 150, 8, track_in_bar=True)
-    assert x_fb is not None and 244 <= x_fb <= 256, f"icon fallback failed: {x_fb}"
-
-    # require_icon: a green bar + fake line but NO icon must be rejected.
-    sc4 = np.zeros((140, 500, 3), np.uint8)
-    sc4[:] = (120, 60, 20)
-    cv2.rectangle(sc4, (160, 70), (340, 95), (161, 250, 116), -1)
-    cv2.rectangle(sc4, (250, 70), (253, 95), (137, 242, 253), -1)   # line, but no icon above
-    _, x_no, _, _ = detect(sc4, GREEN, FISH, 150, 8, track_in_bar=True, require_icon=True)
-    _, x_ok, _, _ = detect(sc4, GREEN, FISH, 150, 8, track_in_bar=True, require_icon=False)
-    assert x_no is None, f"require_icon should reject (no icon): {x_no}"
-    assert x_ok is not None, f"without require_icon the line should pass: {x_ok}"
-
-    # MinigameTracker: acquire on the centered-line start pattern, then follow it
-    # by continuity (not a background line), and reject thin health bars.
+    # MinigameTracker: lock onto the solid line at the bar's rows even when it's
+    # already OUTSIDE the green zone, follow it by continuity past a background
+    # line, and reject thin health bars.
     def scene(zone, line, extra_line=None, rows=(50, 90), shape=(140, 500)):
         im = np.full((*shape, 3), (120, 60, 20), np.uint8)
         cv2.rectangle(im, (zone[0], rows[0]), (zone[1], rows[1]), (161, 250, 116), -1)
@@ -477,11 +427,12 @@ def _self_test() -> None:
         return im
 
     trk = MinigameTracker((GREEN[0], GREEN[1]), (FISH[0], FISH[1]), 150, 8, min_bar_h_frac=0.2)
-    _, ax, _, _ = trk.update(scene((200, 300), 250))          # line centered -> acquire
-    assert ax is not None and trk.tracking, f"acquire failed: {ax}"
-    # line drifts out of the zone, a background line appears far away -> follow the line
-    _, tx, _, _ = trk.update(scene((200, 300), 285, extra_line=460))
-    assert tx is not None and 279 <= tx <= 291, f"continuity track failed: {tx}"
+    # line is already outside the green zone (200-300) at x~420 -> must still acquire
+    _, ax, _, _ = trk.update(scene((200, 300), 420))
+    assert ax is not None and 414 <= ax <= 426 and trk.tracking, f"acquire failed: {ax}"
+    # line drifts to 380; a background line appears at 150 -> follow the tracked line
+    _, tx, _, _ = trk.update(scene((200, 300), 380, extra_line=150))
+    assert tx is not None and 374 <= tx <= 386, f"continuity track failed: {tx}"
 
     thin = np.full((140, 500, 3), (120, 60, 20), np.uint8)
     cv2.rectangle(thin, (120, 60), (320, 66), (161, 250, 116), -1)  # 6px-tall health bar

@@ -271,16 +271,15 @@ def _zoom_box(title, crop, zoom_to=340, max_w=1500):
 
 
 def _correct_image(img, green_s, fish_s, cfg, tag):
-    """Guided 4-step color fix with a verify step. Returns True if committed.
+    """Guided 3-step color fix with a verify step. Returns True if committed.
 
     Each box just samples color (HSV): the green box feeds the zone range, the
-    line and icon boxes feed the marker range. Position/tracking is done at
-    runtime by shape (solid line in the bar, icon above it), not by these boxes —
-    sampling both the line and the icon makes the marker color cover both.
+    line box feeds the marker range. Position/tracking is done at runtime by shape
+    (the solid line within the bar), not by these boxes.
     """
     ax, ay, aw, ah = _select_roi_scaled(
-        f"STEP 1/4  {tag}: box the whole MINIGAME - green bar + line + the fish "
-        f"icon above it, ENTER  (c=skip)", img)
+        f"STEP 1/3  {tag}: box the MINIGAME - the green bar and the line, "
+        f"ENTER  (c=skip)", img)
     if not (aw and ah):
         return False
     area = img[ay:ay + ah, ax:ax + aw]
@@ -292,27 +291,25 @@ def _correct_image(img, green_s, fish_s, cfg, tag):
 
     while True:
         gpix = sample(_zoom_box(
-            f"STEP 2/4  {tag}: box JUST the GREEN zone bar, ENTER (c=cancel)", area))
+            f"STEP 2/3  {tag}: box JUST the GREEN zone bar, ENTER (c=cancel)", area))
         if gpix is None:
             return False
         lpix = sample(_zoom_box(
-            f"STEP 3/4  {tag}: box the LINE inside the bar, ENTER (c=skip)", area))
-        ipix = sample(_zoom_box(
-            f"STEP 4/4  {tag}: box the FISH ICON above the bar, ENTER (c=skip)", area))
-        new_fish = [p for p in (lpix, ipix) if p is not None]
+            f"STEP 3/3  {tag}: box the LINE (the thin marker), ENTER (c=skip)", area))
 
         g_rng = _range_from(green_s + [gpix])
-        f_rng = _range_from(fish_s + new_fish) if (fish_s or new_fish) \
+        f_rng = _range_from(fish_s + [lpix]) if (fish_s or lpix is not None) \
             else (cfg.fish.lower, cfg.fish.upper)
         band, fxc, gm, _ = detect(area, g_rng, f_rng, cfg.min_band_pixels,
                                   cfg.min_fish_pixels, cfg.track_in_bar)
-        fm_show = color_mask(area, *f_rng)  # full mask so the icon shows if matched
+        fm_show = color_mask(area, *f_rng)  # full marker mask, for color feedback
         key = _show(_detection_view(area, band, fxc, gm, fm_show,
                                     f"{tag}: AFTER your fix",
                                     "Did this fix it?   Y = keep   R = redo   S = skip"))
         if key in (ord("y"), 13, 32):
             green_s.append(gpix)
-            fish_s.extend(new_fish)
+            if lpix is not None:
+                fish_s.append(lpix)
             return True
         if key in (ord("s"), 27):
             return False
