@@ -5,30 +5,6 @@
     "width": 760,
     "height": 120
   },
-  "green": {
-    "lower": [
-      56,
-      52,
-      115
-    ],
-    "upper": [
-      84,
-      255,
-      255
-    ]
-  },
-  "fish": {
-    "lower": [
-      13,
-      45,
-      118
-    ],
-    "upper": [
-      41,
-      255,
-      255
-    ]
-  },
   "control_kd": 0.14,
   "control_lead": 0.09,
   "hysteresis_px": 3.0,
@@ -38,17 +14,21 @@
   "adapt": true,
   "dropout_grace": 6,
   "band_stability_ratio": 1.6,
-  "track_in_bar": true,
-  "min_bar_h_frac": 0.25,
+  "min_bar_h_frac": 0.05,
+  "capture_frac": {
+    "x": 0.33,
+    "y": 0.0,
+    "w": 0.34,
+    "h": 0.5
+  },
+  "capture_scale": 1.0,
   "min_band_pixels": 150,
   "min_fish_pixels": 12,
   "target_fps": 120,
   "invert_control": false,
   "auto_detect": true,
-  "auto_locate": true,
   "engage_frames": 2,
   "disengage_frames": 6,
-  "require_marker": true,
   "focus_title": "",
   "arm_hotkey": "f6",
   "quit_hotkey": "f8",

@@ -81,10 +81,18 @@ class Config:
     # rows) rather than the fish icon hovering above it. Set False to track the
     # largest yellow blob anywhere in the region instead.
     track_in_bar: bool = True
-    # The minigame bar must be at least this fraction of the region's height —
-    # rejects thin health bars / background green of the same color. Raise if a
-    # thin green bar is being picked up; lower if the real bar is missed.
-    min_bar_h_frac: float = 0.25
+    # The minigame bar must be at least this fraction of the captured region's
+    # height — rejects very thin background green. Kept low because the capture
+    # area is already a tight slice of the window. Raise if a thin green bar is
+    # wrongly picked up; lower if the real bar is missed.
+    min_bar_h_frac: float = 0.05
+    # Capture area as a fraction of the focused game window (x, y, w, h in 0..1).
+    # Default: the centre third, top half — where the bar lives. Adjust with F7.
+    capture_frac: dict = field(default_factory=lambda: {
+        "x": 0.33, "y": 0.0, "w": 0.34, "h": 0.5})
+    # Downscale the captured area before detection (1.0 = native). 0.5 quarters
+    # the pixel work; the bar/line are still found fine. Lower if CPU is high.
+    capture_scale: float = 1.0
     # Minimum matching pixels for a detection to count (filters noise).
     min_band_pixels: int = 150
     min_fish_pixels: int = 12
@@ -96,9 +104,6 @@ class Config:
     # --- Engagement -----------------------------------------------------
     # When True the bot only sends clicks while a green bar is on screen.
     auto_detect: bool = True
-    # Find the bar by scanning the whole screen (resolution-independent) instead
-    # of using the fixed `region`. Set False to use the calibrated region.
-    auto_locate: bool = True
     # Frames of agreement before engaging / disengaging (debounce).
     engage_frames: int = 2
     disengage_frames: int = 6
@@ -140,12 +145,13 @@ class Config:
                 data.get("band_stability_ratio", defaults.band_stability_ratio)),
             track_in_bar=bool(data.get("track_in_bar", defaults.track_in_bar)),
             min_bar_h_frac=float(data.get("min_bar_h_frac", defaults.min_bar_h_frac)),
+            capture_frac={**defaults.capture_frac, **data.get("capture_frac", {})},
+            capture_scale=float(data.get("capture_scale", defaults.capture_scale)),
             min_band_pixels=int(data.get("min_band_pixels", defaults.min_band_pixels)),
             min_fish_pixels=int(data.get("min_fish_pixels", defaults.min_fish_pixels)),
             target_fps=int(data.get("target_fps", defaults.target_fps)),
             invert_control=bool(data.get("invert_control", defaults.invert_control)),
             auto_detect=bool(data.get("auto_detect", defaults.auto_detect)),
-            auto_locate=bool(data.get("auto_locate", defaults.auto_locate)),
             engage_frames=int(data.get("engage_frames", defaults.engage_frames)),
             disengage_frames=int(data.get("disengage_frames", defaults.disengage_frames)),
             require_marker=bool(data.get("require_marker", defaults.require_marker)),
@@ -171,12 +177,13 @@ class Config:
             "band_stability_ratio": self.band_stability_ratio,
             "track_in_bar": self.track_in_bar,
             "min_bar_h_frac": self.min_bar_h_frac,
+            "capture_frac": self.capture_frac,
+            "capture_scale": self.capture_scale,
             "min_band_pixels": self.min_band_pixels,
             "min_fish_pixels": self.min_fish_pixels,
             "target_fps": self.target_fps,
             "invert_control": self.invert_control,
             "auto_detect": self.auto_detect,
-            "auto_locate": self.auto_locate,
             "engage_frames": self.engage_frames,
             "disengage_frames": self.disengage_frames,
             "require_marker": self.require_marker,

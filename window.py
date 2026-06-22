@@ -33,6 +33,32 @@ def active_window_title():
         return None
 
 
+def foreground_rect():
+    """(left, top, width, height) of the foreground window in screen coords, or
+    None. Used to scan just the game window instead of the whole desktop."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        user32.GetWindowRect.restype = wintypes.BOOL
+
+        hwnd = user32.GetForegroundWindow()
+        if not hwnd:
+            return None
+        rect = wintypes.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            return None
+        w, h = int(rect.right - rect.left), int(rect.bottom - rect.top)
+        if w <= 0 or h <= 0:
+            return None
+        return int(rect.left), int(rect.top), w, h
+    except Exception:
+        return None
+
+
 def is_focused(title_substr: str) -> bool:
     """True if the foreground window title contains `title_substr`.
 

@@ -29,6 +29,9 @@ class Overlay:
         self._move = False
         self._visible = True
         self._off = (0, 0)
+        self._box = None        # capture-area Toplevel (built lazily below)
+        self._box_off = (0, 0)
+        self._grip_start = (0, 0, 0, 0)
         try:
             import tkinter as tk
 
@@ -66,6 +69,7 @@ class Overlay:
             x, y = self._place(pos, w, h, start_xy)
             self.root.geometry(f"{w}x{h}+{x}+{y}")
 
+            self._build_capture_box()
             self._set_clickthrough(True)
             self.root.bind("<Button-1>", self._on_press)
             self.root.bind("<B1-Motion>", self._on_drag)
@@ -89,11 +93,12 @@ class Overlay:
         x = m if horiz == "left" else (sw - w - m if horiz == "right" else (sw - w) // 2)
         return x, y
 
-    def _set_clickthrough(self, on):
+    def _set_clickthrough(self, on, win=None):
         try:
             import ctypes
 
-            hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id())
+            win = win or self.root
+            hwnd = ctypes.windll.user32.GetParent(win.winfo_id())
             GWL_EXSTYLE = -20
             LAYERED, TRANSP, TOOL, NOACT = 0x80000, 0x20, 0x80, 0x8000000
             style = ctypes.windll.user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
@@ -134,6 +139,89 @@ class Overlay:
     def xy(self):
         try:
             return [self.root.winfo_x(), self.root.winfo_y()]
+        except Exception:
+            return None
+
+    # -- capture-area box (shown in move mode so you can size the scan) ---
+    def _build_capture_box(self):
+        """A translucent, draggable + resizable rectangle marking the screen
+        slice the bot captures. Hidden until move mode shows it."""
+        try:
+            tk = self._tk
+            box = tk.Toplevel(self.root)
+            box.overrideredirect(True)
+            box.attributes("-topmost", True)
+            try:
+                box.attributes("-alpha", 0.32)
+            except Exception:
+                pass
+            fill, strip = "#23d18b", "#0b6b46"
+            box.config(bg=fill)
+            label = tk.Label(box, text="CAPTURE AREA  —  drag • resize ↘ • F7 to lock",
+                             fg="#ffffff", bg=strip, font=("Consolas", 9, "bold"))
+            label.pack(side="top", fill="x")
+            grip = tk.Label(box, text="↘", fg="#ffffff", bg=strip,
+                            font=("Consolas", 13, "bold"), cursor="bottom_right_corner")
+            grip.place(relx=1.0, rely=1.0, anchor="se")
+            for w in (box, label):
+                w.bind("<Button-1>", self._box_press)
+                w.bind("<B1-Motion>", self._box_move)
+            grip.bind("<Button-1>", self._grip_press)
+            grip.bind("<B1-Motion>", self._grip_resize)
+            box.withdraw()
+            self._box = box
+        except Exception:
+            self._box = None
+
+    def _box_press(self, e):
+        self._box_off = (e.x_root - self._box.winfo_x(), e.y_root - self._box.winfo_y())
+
+    def _box_move(self, e):
+        try:
+            self._box.geometry(f"+{e.x_root - self._box_off[0]}+{e.y_root - self._box_off[1]}")
+        except Exception:
+            pass
+
+    def _grip_press(self, e):
+        self._grip_start = (e.x_root, e.y_root,
+                            self._box.winfo_width(), self._box.winfo_height())
+
+    def _grip_resize(self, e):
+        try:
+            x0, y0, w0, h0 = self._grip_start
+            w = max(60, w0 + (e.x_root - x0))
+            h = max(40, h0 + (e.y_root - y0))
+            self._box.geometry(f"{int(w)}x{int(h)}")
+        except Exception:
+            pass
+
+    def show_capture_box(self, left, top, w, h):
+        if not self.ok or self._box is None:
+            return
+        try:
+            self._box.geometry(f"{max(60, int(w))}x{max(40, int(h))}+{int(left)}+{int(top)}")
+            self._box.deiconify()
+            self._box.attributes("-topmost", True)
+            self._set_clickthrough(False, self._box)  # interactive while configuring
+        except Exception:
+            pass
+
+    def hide_capture_box(self):
+        if not self.ok or self._box is None:
+            return
+        try:
+            self._box.withdraw()
+        except Exception:
+            pass
+
+    def capture_box_rect(self):
+        """Current (left, top, width, height) of the box in screen pixels."""
+        if not self.ok or self._box is None:
+            return None
+        try:
+            self._box.update_idletasks()
+            return (self._box.winfo_x(), self._box.winfo_y(),
+                    self._box.winfo_width(), self._box.winfo_height())
         except Exception:
             return None
 

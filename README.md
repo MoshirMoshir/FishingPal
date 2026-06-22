@@ -9,6 +9,8 @@ the green bar until the fish is caught.
 - 🟢 Color-tracking controller keeps the bar aligned with the fish.
 - ⌨️ Hotkey arm/disarm (**F6**) and quit (**F8**).
 - 🔎 Auto-detect: only clicks while the minigame is actually on screen.
+- 🪟 Captures just the **game window** (not the whole desktop) — light on CPU,
+  multi-monitor safe, and resolution-independent.
 - 🛠️ Interactive calibration tool for your resolution/colors.
 
 > Single-player / personal automation. Use it on your own game and have fun.
@@ -30,9 +32,11 @@ python -m venv .venv
 ```
 
 If detection is ever off in your game, re-calibrate the colors once (see below) —
-no region needed, it scans the whole screen.
+no region needed; it captures a slice of the **game window**, so the same
+calibration works at any resolution.
 
-**Hotkeys:** **F6** arm/disarm · **F8** quit · **F5** set focus window · **F7** move the overlay.
+**Hotkeys:** **F6** arm/disarm · **F8** quit · **F5** set focus window ·
+**F7** move the overlay **& resize the capture area**.
 
 That's it. If detection misbehaves in some scenes, take a few screenshots there
 and run `calibrate.py --review samples/`. Everything below is detail.
@@ -57,11 +61,14 @@ The "marker" it tracks is the thin **line inside the bar** (the scored target),
 not the fish icon hovering above it — detection is restricted to the bar's own
 rows so the icon is ignored (`track_in_bar`).
 
-To avoid being fooled by background, it **acquires** the minigame as a green bar
-of the expected height (thin health bars are rejected via `min_bar_h_frac`) with
-a **solid line at its rows** (parallel to the green), then **tracks that line by
-continuity** — following the nearest solid line frame-to-frame instead of
-re-guessing each frame. By default it finds this anywhere on screen (`auto_locate`).
+To keep things fast and accurate, it only grabs a **slice of the game window**
+(not the whole desktop) — by default the centre third, top half, where the bar
+appears. Inside that slice it finds the green bar (thin health bars are rejected
+via `min_bar_h_frac`), acquires the **solid line at the bar's rows**, then
+**tracks that line by continuity** — following the nearest solid line
+frame-to-frame instead of re-guessing each frame. Because the slice is a
+*fraction* of the window, the same calibration works at any resolution; press
+**F7** to drag/resize that slice to fit your HUD.
 
 ## Install
 
@@ -90,8 +97,9 @@ On Windows, if hotkeys or in-game clicks don't register, run your terminal **as
 Administrator** — the `keyboard` library may need it for global hotkeys, and some
 games ignore input from non-elevated senders.
 
-Run Palworld in **Borderless / Windowed** mode on your **primary monitor** so the
-bot can see the bar (it can't read a minimized or background window).
+Run Palworld in **Borderless / Windowed** mode so the bot can see the bar (it
+can't read a minimized or background window). Any monitor works — capture follows
+the focused game window, so multi-monitor setups are fine.
 
 ## Calibrate (do this once)
 
@@ -102,8 +110,9 @@ vs cave, day vs night) and leaks into the masks. The robust fix is to learn the
 UI colors across **several scenes**, not one.
 
 > The built-in defaults already target the Palworld colors — green bar `#74faa1`
-> and fish/line `#fdf289`. The bot also assumes the minigame sits in the
-> **upper-center** of the screen (used to reject other HUD when auto-locating).
+> and fish/line `#fdf289`. The bot also captures the **centre-third / top-half**
+> of the game window by default (where the bar sits); press **F7** to adjust that
+> region to your HUD.
 
 **Fastest — set colors from hex (`--hex`):** if you know the UI colors, skip the
 screenshots entirely:
@@ -205,8 +214,9 @@ python calibrate.py --image shot.png --auto
 ```
 
 It locates the green bar, sizes a region around it, prints what it detected, and
-saves. Verify with `python autofish.py --debug`; if the fish leaves the frame,
-widen `region.width` in `config.json`.
+saves the **colors** (the live bot tracks a window fraction, not this region, so
+the region is only a fallback). Verify with `python autofish.py --debug`; if the
+fish leaves the frame, widen the capture area with **F7** (or `capture_frac.w`).
 
 > Tip: HSV hue is 0–179 in OpenCV. Green ≈ 38–85, yellow fish ≈ 20–37. Widen the
 > S/V *low* bounds if detection drops out; narrow the hue if the two colors bleed
@@ -215,21 +225,35 @@ widen `region.width` in `config.json`.
 ## Run
 
 ```bash
-python autofish.py            # normal: overlay on, finds the bar on screen
+python autofish.py            # normal: overlay on, captures the game window
 python autofish.py --debug    # live readout of bar/line/focus/status/window
 python autofish.py --nogui    # turn the on-screen overlay off
 ```
 
 1. Switch to Palworld and start fishing.
-2. Press **F6** to arm. It scans the screen, locks onto the bar when a catch
-   starts, and plays it.
+2. Press **F6** to arm. It captures a slice of the game window, locks onto the bar
+   when a catch starts, and plays it.
 3. Press **F6** to disarm, **F8** to quit.
 
-**Finding the bar — whole-screen by default (`auto_locate`).** It scans the whole
-screen for the green bar with a solid line at its rows, locks a region around it,
-then tracks fast. This is **resolution/monitor independent** — no region to
-calibrate. (Set `"auto_locate": false` to use a fixed calibrated `region`
-instead, which is a touch lighter on CPU if you never change resolution.)
+**Window-relative capture (no region to calibrate).** Rather than scan the whole
+desktop, the bot grabs a *fraction* of the focused game window each frame —
+`capture_frac`, defaulting to the **centre third, top half**. Working off a window
+fraction makes it **resolution- and monitor-independent** (samples taken at 1440p
+keep working at 4K) and keeps CPU low because it processes a small region. The
+window it captures is the one that was in front when you armed; press **F5** while
+the game is focused to (re)set it.
+
+**Resize the capture area — press F7.** F7 enters move mode: the status overlay
+becomes draggable *and* a translucent green **capture box** appears over the slice
+the bot scans. Drag it and pull the **↘ grip** to resize so it tightly brackets
+the fishing bar (tighter = faster + fewer false hits). Press **F7** again to lock;
+the box is converted to window-fractions and saved, so it follows the game even if
+you change resolution. Tighten this if detection is flaky or CPU is high.
+
+**High-res and CPU:** capturing at native 4K is already cheap once F7 tightens the
+box. If you want to trim further, set `"capture_scale": 0.5` in `config.json` to
+downscale the captured slice before detection (0.5 = a quarter of the pixels); the
+bar/line are still found fine, and the pixel thresholds auto-scale with it.
 
 **Overlay (on by default, `--nogui` to disable):** a small always-on-top,
 click-through box shows **ARMED/DISARMED** and **FISHING/idle**; with `--debug` it
@@ -239,9 +263,10 @@ F7 again locks it and remembers the spot. It never grabs the mouse.
 
 **Tab away safely (automatic):** when you arm, the bot remembers whichever window
 is in front and only acts while *that* window is focused — alt-tab to a browser
-and it pauses and **the overlay hides**, then both return when you come back.
-Armed before focusing the game? Press **F5** while the game is focused to set it.
-(Or pin one up front with `--focus-window "Pal"`.)
+and it pauses and **the overlay hides** (even while disarmed, whenever the game
+isn't in front), then both return when you come back. Armed before focusing the
+game? Press **F5** while the game is focused to set it. (Or pin one up front with
+`--focus-window "Pal"`.)
 
 ## The controller
 
@@ -281,7 +306,9 @@ calibrate). Key fields:
 
 | Field | Meaning |
 |-------|---------|
-| `region` | Screen rectangle to watch (`left/top/width/height`, pixels). |
+| `capture_frac` | Slice of the game window to capture, as fractions `x/y/w/h` (0–1). Default centre-third / top-half. Set it visually with **F7**. |
+| `capture_scale` | Downscale the captured slice before detection (`1.0` = native, `0.5` = quarter the pixels). Lower if CPU is high. |
+| `region` | Fallback screen rectangle (`left/top/width/height`, pixels) used only if the window rect can't be read. |
 | `green` / `fish` | HSV `lower`/`upper` bounds for the zone and the marker. |
 | `control_lead` | Seconds to **lead the fish** by its velocity. Raise if the fish keeps slipping ahead of the bar. |
 | `control_kd` | Seconds to **look ahead on the bar** (releases earlier to damp overshoot). Raise if it overshoots and wobbles. |
@@ -291,9 +318,8 @@ calibrate). Key fields:
 | `band_stability_ratio` | Reject a frame whose green band balloons past this ×median width (a background leak). `<= 1` disables. |
 | `invert_control` | Set `true` if the bot pushes the bar the **wrong way**. |
 | `track_in_bar` | Track the marker **line inside the bar** (default), not the fish icon floating above it. Set `false` to chase the largest yellow blob anywhere. |
-| `min_bar_h_frac` | The minigame bar must be at least this fraction of the region height — rejects thin health bars / background green. Raise if a thin bar gets picked up; lower if the real bar is missed. |
+| `min_bar_h_frac` | The minigame bar must be at least this fraction of the captured slice's height — rejects thin health bars / background green. Raise if a thin bar gets picked up; lower if the real bar is missed. |
 | `focus_title` | Pin a focus window by title (empty = capture it on arm; F5 to change). |
-| `auto_locate` | Find the bar by scanning the whole screen (default). `false` = use the fixed `region`. |
 | `auto_detect` | Only act while a green bar is detected. |
 | `require_marker` | During `--learn`/`--review`, only treat green as the bar if a fish marker is nearby. |
 | `dropout_grace` | Frames to coast through a brief detection dropout. |
@@ -312,10 +338,13 @@ it gets twitchy instead, lower `pos_smooth`/`vel_smooth` toward ~0.4 or raise
 - **Clicks do nothing in-game** → run the terminal as Administrator; confirm
   `pydirectinput` installed (`Input backend:` line on startup should say so).
 - **It chases the fish the wrong way** → set `"invert_control": true`.
-- **Never engages** → region/colors are off; re-run calibrate and watch
-  `--debug` (band/fish should read numbers, not `none`).
-- **Overshoots / wobbles** → raise `control_kd` and `hysteresis_px`; make sure
-  `region` isn't so tall it picks up other green UI.
+- **Never engages** → the capture box is off the bar, or colors are off. Press
+  **F7** and drag/resize the green box over the fishing bar; re-run calibrate and
+  watch `--debug` (band/fish should read numbers, not `none`).
+- **High CPU / misses live but calibrates fine** → tighten the capture box with
+  **F7** so it brackets just the bar, and/or set `"capture_scale": 0.5`.
+- **Overshoots / wobbles** → raise `control_kd` and `hysteresis_px`; tighten the
+  capture box (**F7**) so it doesn't pick up other green UI.
 - **Fish outruns the bar** → raise `control_lead`; keep `adapt: true`.
 - **Misreads in some scenes** → collect screenshots of them and run
   `calibrate.py --review samples/` to confirm the good ones and hand-fix the rest.
