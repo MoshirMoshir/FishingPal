@@ -75,17 +75,34 @@ def _vivid(hsv_box: np.ndarray, s_min: int = 50, v_min: int = 40) -> np.ndarray:
     return px[keep] if keep.any() else px
 
 
-def _range_from(samples, hue_pad: int = 4, sv_pad: int = 25):
-    """HSV lower/upper bounds covering sampled UI pixels across scenes.
+# Tolerance (±H, ±S, ±V) for a tight, color-centered range. The line is a very
+# specific near-constant color (only pixel noise), so it gets a tight tolerance;
+# the green bar is semi-transparent and varies more, so it's looser.
+LINE_TOL = (6, 38, 50)
+GREEN_TOL = (12, 85, 110)
 
-    Uses 2nd/98th percentiles (robust to a few stray pixels in a selection) plus
-    a small pad. Sampling the same UI element under different lighting widens only
-    the channels that actually vary (mostly V), keeping the range tight.
+
+def _range_from(samples, tol=None, hue_pad: int = 4, sv_pad: int = 25):
+    """HSV lower/upper bounds for a sampled UI color.
+
+    With ``tol=(±H,±S,±V)``: center on the **median** (the true color), reject any
+    background that crept into the selection, then apply that tight symmetric
+    tolerance — so it matches *that* color and its pixel noise, not anything
+    vaguely similar. Without ``tol``: the older 2nd/98th-percentile span (used for
+    the more variable green).
     """
-    allpx = np.concatenate(samples, 0).astype(np.int32)
-    lo = np.percentile(allpx, 2, axis=0) - np.array([hue_pad, sv_pad, sv_pad])
-    hi = np.percentile(allpx, 98, axis=0) + np.array([hue_pad, sv_pad, sv_pad])
+    px = np.concatenate(samples, 0).astype(np.int32)
     hi_clip = np.array([179, 255, 255])
+    if tol is not None:
+        tol = np.array(tol)
+        med = np.median(px, axis=0)
+        keep = np.all(np.abs(px - med) <= tol * 1.6, axis=1)  # drop outliers
+        if int(keep.sum()) >= 15:
+            med = np.median(px[keep], axis=0)
+        lo, hi = med - tol, med + tol
+    else:
+        lo = np.percentile(px, 2, axis=0) - np.array([hue_pad, sv_pad, sv_pad])
+        hi = np.percentile(px, 98, axis=0) + np.array([hue_pad, sv_pad, sv_pad])
     return (np.clip(lo, 0, hi_clip).astype(int).tolist(),
             np.clip(hi, 0, hi_clip).astype(int).tolist())
 
@@ -98,12 +115,12 @@ def hex_to_hsv(hex_str: str):
     return int(h), int(s), int(v)
 
 
-def hsv_range_from_hex(hex_str: str, h_tol=14, s_tol=85, v_tol=135,
-                       s_floor=45, v_floor=110):
-    """HSV lower/upper bounds around a hex color, widened in S/V for lighting."""
+def hsv_range_from_hex(hex_str: str, tol=LINE_TOL):
+    """Tight HSV range centered on a hex color (±tol per channel)."""
     h, s, v = hex_to_hsv(hex_str)
-    lo = [max(0, h - h_tol), max(s_floor, s - s_tol), max(v_floor, v - v_tol)]
-    hi = [min(179, h + h_tol), 255, 255]
+    th, ts, tv = tol
+    lo = [max(0, h - th), max(0, s - ts), max(0, v - tv)]
+    hi = [min(179, h + th), min(255, s + ts), min(255, v + tv)]
     return lo, hi
 
 
@@ -168,7 +185,7 @@ def _learn_from_images(cfg, paths, require_marker, rounds=3):
         print(f"  round {rnd + 1}: located bar in {found}/{len(imgs)} samples")
         if not greens or not fishes:
             break
-        g_rng, f_rng = _range_from(greens), _range_from(fishes)
+        g_rng, f_rng = _range_from(greens), _range_from(fishes, tol=LINE_TOL)
 
     cfg.green.lower, cfg.green.upper = list(g_rng[0]), list(g_rng[1])
     cfg.fish.lower, cfg.fish.upper = list(f_rng[0]), list(f_rng[1])
@@ -298,7 +315,7 @@ def _correct_image(img, green_s, fish_s, cfg, tag):
             f"STEP 3/3  {tag}: box the LINE (the thin marker), ENTER (c=skip)", area))
 
         g_rng = _range_from(green_s + [gpix])
-        f_rng = _range_from(fish_s + [lpix]) if (fish_s or lpix is not None) \
+        f_rng = _range_from(fish_s + [lpix], tol=LINE_TOL) if (fish_s or lpix is not None) \
             else (cfg.fish.lower, cfg.fish.upper)
         band, fxc, gm, _ = detect(area, g_rng, f_rng, cfg.min_band_pixels,
                                   cfg.min_fish_pixels, cfg.track_in_bar)
@@ -377,7 +394,7 @@ def _review_calibrate(cfg, image_paths, path):
         if green_s:
             g_cur = _range_from(green_s)
         if fish_s:
-            f_cur = _range_from(fish_s)
+            f_cur = _range_from(fish_s, tol=LINE_TOL)
 
     if green_s:
         cfg.green.lower, cfg.green.upper = list(g_cur[0]), list(g_cur[1])
@@ -422,7 +439,7 @@ def _sample_calibrate(cfg, image_paths, path) -> None:
     if green_s:
         cfg.green.lower, cfg.green.upper = _range_from(green_s)
     if fish_s:
-        cfg.fish.lower, cfg.fish.upper = _range_from(fish_s)
+        cfg.fish.lower, cfg.fish.upper = _range_from(fish_s, tol=LINE_TOL)
 
     print(f"green={cfg.green.lower}-{cfg.green.upper}  fish={cfg.fish.lower}-{cfg.fish.upper}")
     print("Previewing detection on each scene — press any key to step, s to save.")
@@ -534,13 +551,14 @@ def main() -> None:
     if args.hexes:
         for item in args.hexes:
             name, _, value = item.partition("=")
-            lo, hi = hsv_range_from_hex(value)
             if name == "green":
-                cfg.green.lower, cfg.green.upper = lo, hi
+                cfg.green.lower, cfg.green.upper = hsv_range_from_hex(value, GREEN_TOL)
             elif name == "fish":
-                cfg.fish.lower, cfg.fish.upper = lo, hi
+                cfg.fish.lower, cfg.fish.upper = hsv_range_from_hex(value, LINE_TOL)
             else:
                 raise SystemExit(f"--hex name must be 'green' or 'fish', got '{name}'")
+            lo, hi = (cfg.green.lower, cfg.green.upper) if name == "green" \
+                else (cfg.fish.lower, cfg.fish.upper)
             print(f"{name}: {value} -> HSV{hex_to_hsv(value)}  range {lo}-{hi}")
         _persist(cfg, args.config, colors=True)
         print("Saved colors to calibration.json.")
