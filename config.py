@@ -96,6 +96,9 @@ class Config:
     # --- Engagement -----------------------------------------------------
     # When True the bot only sends clicks while a green bar is on screen.
     auto_detect: bool = True
+    # Find the bar by scanning the whole screen (resolution-independent) instead
+    # of using the fixed `region`. Set False to use the calibrated region.
+    auto_locate: bool = True
     # Frames of agreement before engaging / disengaging (debounce).
     engage_frames: int = 2
     disengage_frames: int = 6
@@ -142,6 +145,7 @@ class Config:
             target_fps=int(data.get("target_fps", defaults.target_fps)),
             invert_control=bool(data.get("invert_control", defaults.invert_control)),
             auto_detect=bool(data.get("auto_detect", defaults.auto_detect)),
+            auto_locate=bool(data.get("auto_locate", defaults.auto_locate)),
             engage_frames=int(data.get("engage_frames", defaults.engage_frames)),
             disengage_frames=int(data.get("disengage_frames", defaults.disengage_frames)),
             require_marker=bool(data.get("require_marker", defaults.require_marker)),
@@ -172,6 +176,7 @@ class Config:
             "target_fps": self.target_fps,
             "invert_control": self.invert_control,
             "auto_detect": self.auto_detect,
+            "auto_locate": self.auto_locate,
             "engage_frames": self.engage_frames,
             "disengage_frames": self.disengage_frames,
             "require_marker": self.require_marker,

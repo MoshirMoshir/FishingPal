@@ -132,15 +132,19 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
         overlay_pos: str = "top-right") -> None:
     import keyboard  # lazy: needs OS hooks, only required for live run
 
-    from vision import MinigameTracker, ScreenGrabber
+    from vision import MinigameTracker, Screen, ScreenGrabber, locate_bar
     from window import active_window_title, is_focused
 
-    grabber = ScreenGrabber(cfg.region)
     mouse = MouseButton()
     engagement = Engagement(cfg)
     controller = TrackingController(control_params(cfg))
     tracker = MinigameTracker(cfg.green.as_tuples(), cfg.fish.as_tuples(),
                               cfg.min_band_pixels, cfg.min_fish_pixels, cfg.min_bar_h_frac)
+    green_t, fish_t = cfg.green.as_tuples(), cfg.fish.as_tuples()
+
+    screen = Screen() if cfg.auto_locate else None
+    grabber = None if cfg.auto_locate else ScreenGrabber(cfg.region)
+    region = None if cfg.auto_locate else dict(cfg.region)
 
     ov = None
     if overlay:
@@ -151,13 +155,23 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
             print("[FishingPal] overlay couldn't start; continuing without it.")
             ov = None
 
-    state = {"armed": False, "quit": False, "move": False}
+    state = {"armed": False, "quit": False, "move": False, "focus": cfg.focus_title or None}
 
     def toggle_armed():
         state["armed"] = not state["armed"]
-        if not state["armed"]:
+        if state["armed"]:
+            if state["focus"] is None:  # remember the window we armed from
+                state["focus"] = active_window_title()
+                print(f"[FishingPal] focus window set to {state['focus']!r}  (F5 to change)")
+        else:
             mouse.release()
         print(f"[FishingPal] {'ARMED' if state['armed'] else 'DISARMED'}")
+
+    def set_focus():
+        title = active_window_title()
+        if title:
+            state["focus"] = title
+            print(f"[FishingPal] focus window set to {title!r}")
 
     def toggle_move():
         state["move"] = not state["move"]
@@ -167,77 +181,110 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
 
     keyboard.add_hotkey(cfg.arm_hotkey, toggle_armed)
     keyboard.add_hotkey(cfg.quit_hotkey, request_quit)
+    keyboard.add_hotkey("f5", set_focus)
     if ov is not None:
         keyboard.add_hotkey("f7", toggle_move)
 
     print("FishingPal ready.  Input backend:", mouse.name)
-    print(f"  {cfg.arm_hotkey.upper()} = arm/disarm    {cfg.quit_hotkey.upper()} = quit"
-          + ("    F7 = move overlay" if ov is not None else ""))
-    print(f"  Region: {cfg.region}")
-    print("Switch to Palworld, start fishing, and press the arm key.\n")
+    print(f"  {cfg.arm_hotkey.upper()} = arm/disarm   {cfg.quit_hotkey.upper()} = quit   "
+          f"F5 = set focus window" + ("   F7 = move overlay" if ov is not None else ""))
+    print("  Locate:", "whole screen (auto)" if cfg.auto_locate
+          else f"fixed region {cfg.region}")
+    print("Switch to Palworld, start a catch, and press the arm key.\n")
 
     frame_time = 1.0 / max(1, cfg.target_fps)
-    last_log = last_ov = 0.0
+    last_log = last_ov = last_acquire = 0.0
     dropout = 0
-    prev_engaged = False
-    prev_focused = True
-    move_applied = False
-    session_focus = None  # window captured on first fishing (no persistence)
+    prev_engaged = prev_focused = False
+    move_applied = region_confirmed = False
+    lock_time = 0.0
+    acquire_interval = 0.12
     widths = deque(maxlen=20)  # recent band widths, for the stability gate
 
     try:
         while not state["quit"]:
             now = time.perf_counter()
-            bgr = grabber.grab()
-
-            band, fish_x, _, _ = tracker.update(bgr)
-            minigame_active = fish_x is not None  # locked onto the line
-
-            engaged = engagement.update(minigame_active) if cfg.auto_detect else True
-            if engaged and not prev_engaged:
-                print("[FishingPal] minigame detected -> "
-                      + ("controlling" if state["armed"] else "press F6 to arm"))
-            elif prev_engaged and not engaged:
-                print("[FishingPal] minigame ended -> released")
-            prev_engaged = engaged
-
-            stable = True
-            if minigame_active:
-                median_w = statistics.median(widths) if widths else band.width
-                stable = band_trustworthy(band.width, median_w, cfg.band_stability_ratio)
-                widths.append(band.width)
-
-            # Session focus: the first time we start fishing while armed, remember
-            # whatever window is in front (unless a static --focus-window was set).
-            if (state["armed"] and minigame_active and session_focus is None
-                    and not cfg.focus_title):
-                session_focus = active_window_title()
-                if session_focus:
-                    print(f"[FishingPal] focus locked to {session_focus!r} this session")
-            effective_focus = cfg.focus_title or (session_focus or "")
-            focused = is_focused(effective_focus)
-            if state["armed"] and focused != prev_focused:
-                print(f"[FishingPal] {'RESUMED' if focused else 'PAUSED'} "
-                      f"(foreground: {active_window_title()!r})")
-            prev_focused = focused
-
+            band = fish_x = None
+            minigame_active = scanning = False
+            focused = True
             action = None
-            if state["armed"] and engaged and focused:
-                if minigame_active and stable:
-                    action = controller.update(fish_x, band.center, band.width, now)
-                    dropout = 0
-                elif dropout < cfg.dropout_grace:
-                    # brief dropout or an untrustworthy (leak) frame -> coast
-                    dropout += 1
-                    action = controller.last_action
-                mouse.press() if action == HOLD else mouse.release()
-            else:
+
+            if not state["armed"]:
                 mouse.release()
                 controller.reset()
+                tracker.reset()
                 dropout = 0
                 widths.clear()
+                prev_engaged = False
+            else:
+                focused = is_focused(state["focus"] or "")
+                if focused != prev_focused:
+                    print(f"[FishingPal] {'RESUMED' if focused else 'PAUSED'} "
+                          f"(foreground: {active_window_title()!r})")
+                prev_focused = focused
+
+                if not focused:  # tabbed away: don't scan, track, or click
+                    mouse.release()
+                    controller.reset()
+                    dropout = 0
+                    widths.clear()
+                elif cfg.auto_locate and region is None:
+                    # ACQUIRE: scan the whole screen for the bar+line (throttled).
+                    scanning = True
+                    mouse.release()
+                    if now - last_acquire >= acquire_interval:
+                        last_acquire = now
+                        loc = locate_bar(screen.grab(), green_t, fish_t,
+                                         min_fish_pixels=cfg.min_fish_pixels)
+                        if loc:
+                            region = {"left": loc["left"] + screen.desktop["left"],
+                                      "top": loc["top"] + screen.desktop["top"],
+                                      "width": loc["width"], "height": loc["height"]}
+                            tracker.reset()
+                            region_confirmed = False
+                            lock_time = now
+                            print(f"[FishingPal] bar located -> {region}")
+                else:
+                    # LOCK / fixed region: track the line and control.
+                    bgr = screen.grab(region) if cfg.auto_locate else grabber.grab()
+                    band, fish_x, _, _ = tracker.update(bgr)
+                    minigame_active = fish_x is not None
+                    if cfg.auto_locate:
+                        if minigame_active:
+                            region_confirmed = True
+                        elif not region_confirmed and now - lock_time > 3.0:
+                            region = None  # bad lock -> rescan the whole screen
+
+                    engaged = engagement.update(minigame_active) if cfg.auto_detect else True
+                    if engaged and not prev_engaged:
+                        print("[FishingPal] minigame detected -> controlling")
+                    elif prev_engaged and not engaged:
+                        print("[FishingPal] minigame ended")
+                    prev_engaged = engaged
+
+                    stable = True
+                    if minigame_active:
+                        median_w = statistics.median(widths) if widths else band.width
+                        stable = band_trustworthy(band.width, median_w,
+                                                  cfg.band_stability_ratio)
+                        widths.append(band.width)
+
+                    if engaged:
+                        if minigame_active and stable:
+                            action = controller.update(fish_x, band.center, band.width, now)
+                            dropout = 0
+                        elif dropout < cfg.dropout_grace:
+                            dropout += 1  # brief dropout / leak frame -> coast
+                            action = controller.last_action
+                        mouse.press() if action == HOLD else mouse.release()
+                    else:
+                        mouse.release()
+                        controller.reset()
+                        dropout = 0
+                        widths.clear()
 
             status = ("idle" if not state["armed"]
+                      else "scanning" if scanning
                       else "paused" if not focused
                       else "FISHING" if minigame_active
                       else "waiting")
@@ -250,7 +297,6 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
                 if ov is not None:
                     ov.log_line(dbg)
 
-            # Overlay: apply F7 move-mode transitions and refresh (main thread).
             if ov is not None:
                 if state["move"] != move_applied:
                     move_applied = state["move"]
@@ -266,8 +312,8 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
                 refresh = 0.02 if state["move"] else 0.06
                 if now - last_ov > refresh:
                     last_ov = now
-                    # Hide the overlay once a focus window is set and we've left it.
-                    ov.set_visible(state["move"] or not effective_focus or focused)
+                    eff = state["focus"] or ""
+                    ov.set_visible(state["move"] or not eff or focused)
                     ov.set_armed(state["armed"])
                     ov.set_status(status)
                     ov.update()

@@ -41,6 +41,21 @@ class ScreenGrabber:
         return cv2.cvtColor(raw, cv2.COLOR_BGRA2BGR)
 
 
+class Screen:
+    """Capture the whole virtual desktop (all monitors), or any sub-rectangle of
+    it — used to auto-locate the bar regardless of resolution/monitor."""
+
+    def __init__(self):
+        import mss
+
+        self._sct = mss.mss()
+        self.desktop = self._sct.monitors[0]  # bounding box of all monitors
+
+    def grab(self, region=None) -> np.ndarray:
+        raw = np.asarray(self._sct.grab(region or self.desktop))
+        return cv2.cvtColor(raw, cv2.COLOR_BGRA2BGR)
+
+
 def color_mask(bgr: np.ndarray, lower, upper) -> np.ndarray:
     """Binary mask of pixels whose HSV falls in [lower, upper]."""
     hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)
@@ -313,12 +328,9 @@ def locate_bar(
         if cy > y_max_frac * h_img or not (x_lo_frac * w_img <= cx <= x_hi_frac * w_img):
             continue  # bar lives in the upper-center; ignore HUD elsewhere
         if require_marker:
-            # The marker roams the whole track, so look in a wide neighborhood
-            # around the green zone, not just within it.
-            margin = int(max(w, 0.12 * w_img))
-            y0, y1 = max(0, y - h), min(h_img, y + 2 * h)
-            x0, x1 = max(0, x - margin), min(w_img, x + w + margin)
-            if int((fish[y0:y1, x0:x1] > 0).sum()) < min_fish_pixels:
+            # Require a solid vertical line at the bar's own rows (parallel to the
+            # green) — the minigame's signature, not just any nearby yellow.
+            if find_line_x(fish, (y, y + h - 1), min_fish_pixels) is None:
                 continue
         if best is None or w > best[2]:  # widest candidate wins
             best = (x, y, w, h)

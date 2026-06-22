@@ -17,24 +17,22 @@ the green bar until the fish is caught.
 
 ## Quick start
 
-The repo already ships with the Palworld colors, so most people just need a region.
+The repo ships with the Palworld colors and finds the bar on screen by itself, so
+most people can just install and fish.
 
 ```powershell
 # 1. one-time setup (use a virtualenv)
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 
-# 2. take a full-screen screenshot mid-minigame, then set the region/colors
-#    (drag a box around the whole bar, press s, then q)
-.venv\Scripts\python.exe calibrate.py --image shot.png
-
-# 3. fish: run this, switch to Palworld, start fishing, press F6 to arm
+# 2. fish: run this, switch to Palworld, start a catch, press F6 to arm
 .venv\Scripts\python.exe autofish.py
 ```
 
-Tip: make the box span the **full width** of the bar so the line stays in frame.
+If detection is ever off in your game, re-calibrate the colors once (see below) —
+no region needed, it scans the whole screen.
 
-**Hotkeys:** **F6** arm/disarm · **F8** quit · **F7** move the overlay.
+**Hotkeys:** **F6** arm/disarm · **F8** quit · **F5** set focus window · **F7** move the overlay.
 
 That's it. If detection misbehaves in some scenes, take a few screenshots there
 and run `calibrate.py --review samples/`. Everything below is detail.
@@ -59,11 +57,11 @@ The "marker" it tracks is the thin **line inside the bar** (the scored target),
 not the fish icon hovering above it — detection is restricted to the bar's own
 rows so the icon is ignored (`track_in_bar`).
 
-To avoid being fooled by background, it **acquires** the minigame by its start
-pattern — a green bar of the expected height (thin health bars are rejected via
-`min_bar_h_frac`) with the line *inside* it — then **tracks that line by
-continuity**, following the nearest solid line frame-to-frame instead of
-re-guessing each frame.
+To avoid being fooled by background, it **acquires** the minigame as a green bar
+of the expected height (thin health bars are rejected via `min_bar_h_frac`) with
+a **solid line at its rows** (parallel to the green), then **tracks that line by
+continuity** — following the nearest solid line frame-to-frame instead of
+re-guessing each frame. By default it finds this anywhere on screen (`auto_locate`).
 
 ## Install
 
@@ -217,33 +215,33 @@ widen `region.width` in `config.json`.
 ## Run
 
 ```bash
-python autofish.py            # normal: overlay on, uses the calibrated region
-python autofish.py --debug    # live readout of band/fish/action/window
+python autofish.py            # normal: overlay on, finds the bar on screen
+python autofish.py --debug    # live readout of bar/line/focus/status/window
 python autofish.py --nogui    # turn the on-screen overlay off
 ```
 
 1. Switch to Palworld and start fishing.
-2. Press **F6** to arm. With auto-detect on, it engages only while the bar shows.
+2. Press **F6** to arm. It scans the screen, locks onto the bar when a catch
+   starts, and plays it.
 3. Press **F6** to disarm, **F8** to quit.
+
+**Finding the bar — whole-screen by default (`auto_locate`).** It scans the whole
+screen for the green bar with a solid line at its rows, locks a region around it,
+then tracks fast. This is **resolution/monitor independent** — no region to
+calibrate. (Set `"auto_locate": false` to use a fixed calibrated `region`
+instead, which is a touch lighter on CPU if you never change resolution.)
 
 **Overlay (on by default, `--nogui` to disable):** a small always-on-top,
 click-through box shows **ARMED/DISARMED** and **FISHING/idle**; with `--debug` it
 also shows the last few log lines, fading with age. Place it with `--overlay-pos`
 (e.g. `top-left`, `center-right`; 9 presets) or press **F7** to drag it anywhere —
-F7 again locks it and remembers the spot. It never grabs the mouse, and if it
-can't start (e.g. no GUI) the bot just runs without it. (tkinter ships with Python
-on Windows; on Linux install `python3-tk`.)
+F7 again locks it and remembers the spot. It never grabs the mouse.
 
-The bot watches the fixed `region` you calibrate. It's resolution-independent in
-*color* (so calibration carries across resolutions), but the `region` itself is
-per-resolution — redraw it if you change resolution or HUD scale.
-
-**Tab away safely (automatic):** the first time you start fishing while armed, the
-bot remembers whichever window is in front and only acts while *that* window is
-focused — so alt-tabbing to a browser pauses it and **the overlay hides itself**,
-then both come back when you return to the game. No setup; it resets each run.
-To pin a specific window instead, pass `--focus-window "Pal"` (run `--debug` and
-read the `win=...` field to see the exact title — Palworld reports as `'Pal  '`).
+**Tab away safely (automatic):** when you arm, the bot remembers whichever window
+is in front and only acts while *that* window is focused — alt-tab to a browser
+and it pauses and **the overlay hides**, then both return when you come back.
+Armed before focusing the game? Press **F5** while the game is focused to set it.
+(Or pin one up front with `--focus-window "Pal"`.)
 
 ## The controller
 
@@ -294,7 +292,8 @@ calibrate). Key fields:
 | `invert_control` | Set `true` if the bot pushes the bar the **wrong way**. |
 | `track_in_bar` | Track the marker **line inside the bar** (default), not the fish icon floating above it. Set `false` to chase the largest yellow blob anywhere. |
 | `min_bar_h_frac` | The minigame bar must be at least this fraction of the region height — rejects thin health bars / background green. Raise if a thin bar gets picked up; lower if the real bar is missed. |
-| `focus_title` | Only act while a window with this title is focused (default `Palworld`; empty = always). |
+| `focus_title` | Pin a focus window by title (empty = capture it on arm; F5 to change). |
+| `auto_locate` | Find the bar by scanning the whole screen (default). `false` = use the fixed `region`. |
 | `auto_detect` | Only act while a green bar is detected. |
 | `require_marker` | During `--learn`/`--review`, only treat green as the bar if a fish marker is nearby. |
 | `dropout_grace` | Frames to coast through a brief detection dropout. |
