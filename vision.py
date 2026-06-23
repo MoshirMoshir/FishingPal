@@ -265,19 +265,20 @@ def _marker_x(yellow, left, right, top, bot, *, icon_up_bars=3.0,
     return choice[2]
 
 
-def detect_minigame(green, yellow, *, min_bar_w_frac=0.04, max_bar_h_frac=0.85,
+def detect_minigame(green, yellow, *, min_bar_w_frac=0.18, max_bar_h_frac=0.85,
                     min_bar_aspect=4.0, near_x=None, info=None):
     """Find the fishing minigame: a wide, horizontal green bar paired with a
     yellow marker (the line crossing the bar / the fish icon above it).
 
-    The discriminators are **width** (a real fraction of the frame), **horizontal
-    aspect** (the bar is much wider than tall — this both drops vertical/sideways
-    health bars and rejects blobby false positives like green water/terrain, which
-    are roughly square), and the **green+marker pairing** (a bar AND a marker
-    aligned with it — drops other green HUD). There is no minimum-height gate (the
-    bar is thin). Everything is resolution / ``capture_scale`` independent. Returns
-    ``(band, target_x)`` or ``(None, None)``. If ``info`` is a dict it is filled
-    with why nothing matched (for --debug): the widest green blob vs the frame.
+    The discriminators are **width** (the safe zone is a substantial fraction of
+    the captured frame — real bars run ~25%+, while stray green slivers are far
+    narrower), **horizontal aspect** (much wider than tall — drops vertical health
+    bars and roughly-square green water/terrain blobs), and the **green+marker
+    pairing** (a bar AND a marker aligned with it — drops other green HUD). No
+    minimum-height gate (the bar is thin). All ratios of the frame, so it's
+    resolution / ``capture_scale`` independent. Returns ``(band, target_x)`` or
+    ``(None, None)``. If ``info`` is a dict it is filled with why nothing matched
+    (for --debug): the widest green blob vs the frame.
     """
     H, W = green.shape[:2]
     kx = max(5, W // 40)  # bridge gaps the line / overlaid text punch in the bar
@@ -330,7 +331,7 @@ class MinigameTracker:
     re-runs every frame, so it always re-acquires — it can't get stuck.
     """
 
-    def __init__(self, green_range, fish_range, min_bar_w_frac=0.04,
+    def __init__(self, green_range, fish_range, min_bar_w_frac=0.18,
                  max_bar_h_frac=0.85, min_bar_aspect=4.0,
                  max_jump_frac=0.6, track_grace=8):
         self.green_range = green_range
@@ -558,23 +559,23 @@ def _self_test() -> None:
 
     trk = MinigameTracker((GREEN[0], GREEN[1]), (FISH[0], FISH[1]))
     # the line roams the whole track: acquire it even far OUTSIDE the green zone
-    _, ax, _, _ = trk.update(scene((200, 300), 430))
+    _, ax, _, _ = trk.update(scene((185, 325), 430))
     assert ax is not None and 424 <= ax <= 436 and trk.tracking, f"acquire failed: {ax}"
     # drifts to 380 while a background line sits at 150 -> follow the tracked one
-    _, tx, _, _ = trk.update(scene((200, 300), 380, extra_line=150))
+    _, tx, _, _ = trk.update(scene((185, 325), 380, extra_line=150))
     assert tx is not None and 374 <= tx <= 386, f"continuity track failed: {tx}"
     # line vanishes but the fish icon hovers above the bar at x~384 -> track that
-    _, fx, _, _ = trk.update(scene((200, 300), None, icon=384))
+    _, fx, _, _ = trk.update(scene((185, 325), None, icon=384))
     assert fx is not None and 378 <= fx <= 390, f"icon fallback failed: {fx}"
 
     # Never stuck: after the marker is gone long enough to drop the lock, a fresh
     # marker at a new spot is re-acquired (the detector re-runs every frame).
     trk.reset()
-    trk.update(scene((200, 300), 250))
+    trk.update(scene((185, 325), 250))
     for _ in range(trk.track_grace + 2):
-        trk.update(scene((200, 300), None))  # nothing to track -> release the lock
+        trk.update(scene((185, 325), None))  # nothing to track -> release the lock
     assert not trk.tracking, "should have dropped the lock with no marker"
-    _, rx, _, _ = trk.update(scene((200, 300), 470))  # new marker, far from before
+    _, rx, _, _ = trk.update(scene((185, 325), 470))  # new marker, far from before
     assert rx is not None and 464 <= rx <= 476, f"re-acquire failed: {rx}"
 
     # Health bar: a TALL, NARROW vertical green bar (with a yellow line down it) is
@@ -603,6 +604,32 @@ def _self_test() -> None:
     trk2 = MinigameTracker((GREEN[0], GREEN[1]), (FISH[0], FISH[1]))
     _, hx, _, _ = trk2.update(nomark)
     assert hx is None and not trk2.tracking, "green bar with no marker should not acquire"
+
+    # Real-world width gate (from live logs): narrow green slivers + a marker were
+    # wrongly engaging. Real safe zones are ~26% of the frame wide; these are <=12%
+    # and must be REJECTED, while the real bar (same frame) is ACCEPTED.
+    def bar744(gw, gh, marker=True):
+        im = np.full((301, 744, 3), (40, 35, 30), np.uint8)
+        cv2.rectangle(im, (300, 150), (300 + gw, 150 + gh), (161, 250, 116), -1)
+        if marker:
+            cv2.rectangle(im, (300 + gw // 2, 150), (300 + gw // 2 + 3, 158 + gh),
+                          (137, 242, 253), -1)
+        return im
+
+    for gw, gh in [(89, 3), (90, 3), (51, 11), (41, 10), (32, 8)]:
+        _, fpx, _, _ = MinigameTracker((GREEN[0], GREEN[1]),
+                                       (FISH[0], FISH[1])).update(bar744(gw, gh))
+        assert fpx is None, f"narrow false positive {gw}x{gh} should be rejected: {fpx}"
+    _, okx, _, _ = MinigameTracker((GREEN[0], GREEN[1]),
+                                   (FISH[0], FISH[1])).update(bar744(198, 16))
+    assert okx is not None, "real 198x16 bar (26% wide) must be detected"
+    # ...and at a smaller window (314x133) the proportional bar still detects.
+    small = np.full((133, 314, 3), (40, 35, 30), np.uint8)
+    cv2.rectangle(small, (110, 64), (192, 70), (161, 250, 116), -1)  # 82x6, 26% wide
+    cv2.rectangle(small, (149, 62), (153, 72), (137, 242, 253), -1)
+    cv2.circle(small, (151, 56), 5, (137, 242, 253), -1)
+    _, smx, _, _ = MinigameTracker((GREEN[0], GREEN[1]), (FISH[0], FISH[1])).update(small)
+    assert smx is not None, "real bar at 1600x900 (82x6 in 314x133) must detect"
 
     # locate_bar: pick the fishing bar (has a marker) over a green decoy HUD bar.
     G, Y = (38, 70, 70), (85, 255, 255)
