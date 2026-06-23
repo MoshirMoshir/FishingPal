@@ -329,15 +329,20 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
                 last_log = now
                 win_t = active_window_title()
                 focus_t = state["focus"]
+                di = tracker.debug_info or {}          # why detection matched / not
+                det = di.get("reason", "-")
+                wg, fr = di.get("widest_green"), di.get("frame")
+                shape = f" green={di.get('green_blobs','-')} wmax={wg[0]}x{wg[1]}/{fr[0]}x{fr[1]}" \
+                    if wg and fr else ""
                 if debug:
                     print(f"arm={int(state['armed'])} bar={int(band is not None)} "
                           f"line={int(minigame_active)} focus={int(focused)} "
-                          f"status={status} win={win_t!r} focus_win={focus_t!r}")
+                          f"status={status} det={det}{shape} "
+                          f"win={win_t!r} focus_win={focus_t!r}")
                 if ov is not None:
                     ov.log_line(f"a{int(state['armed'])} b{int(band is not None)} "
                                 f"l{int(minigame_active)} f{int(focused)} "
-                                f"{status[:8]:8} win={_short_title(win_t)} "
-                                f"fw={_short_title(focus_t)}")
+                                f"{status[:7]:7} det={det} win={_short_title(win_t)}")
 
             if ov is not None:
                 if state["move"] != move_applied:

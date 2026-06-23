@@ -279,42 +279,53 @@ def _marker_x(yellow, left, right, top, bot, *, icon_up_bars=3.0,
     return choice[2]
 
 
-def detect_minigame(green, yellow, *, min_bar_w_frac=0.05, min_bar_h_frac=0.04,
-                    max_bar_h_frac=0.75, min_bar_aspect=2.0, near_x=None):
-    """Find the fishing minigame: a wide, horizontal green bar paired with a yellow
-    marker (the line crossing the bar / the fish icon above it).
+def detect_minigame(green, yellow, *, min_bar_w_frac=0.04, min_bar_h_frac=0.015,
+                    max_bar_h_frac=0.85, min_bar_aspect=1.3, near_x=None, info=None):
+    """Find the fishing minigame: a wide-ish, horizontal green bar paired with a
+    yellow marker (the line crossing the bar / the fish icon above it).
 
     Geometry is expressed entirely as fractions of the captured frame, so it works
-    at any resolution or ``capture_scale``. The bar is a single connected green
-    component (the line's notch is bridged first) that is wide, not too tall, and
-    has a horizontal aspect — which rejects vertical/sideways **health bars**. It
-    only counts if a marker pairs with it at its rows, which rejects other green
-    HUD that has no line. Returns ``(band, target_x)`` or ``(None, None)``.
+    at any resolution or ``capture_scale``. The real discriminator is the
+    **pairing** (a green bar AND a marker aligned with it); the shape gates are
+    loose — wider than tall, a small minimum size — only to drop vertical/sideways
+    **health bars** and stray specks. Returns ``(band, target_x)`` or
+    ``(None, None)``. If ``info`` is a dict it is filled with why nothing matched
+    (for --debug), including the widest green blob seen vs the frame size.
     """
     H, W = green.shape[:2]
-    kx = max(3, W // 50)  # bridge the gap the line punches in the bar
+    kx = max(5, W // 40)  # bridge gaps the line / overlaid text punch in the bar
     closed = cv2.morphologyEx(green, cv2.MORPH_CLOSE,
                               cv2.getStructuringElement(cv2.MORPH_RECT, (kx, 1)))
-    n, _, stats, cent = cv2.connectedComponentsWithStats(closed, 4, cv2.CV_16U)
+    n, _, stats, cent = cv2.connectedComponentsWithStats(closed, connectivity=8)
     best = None
+    widest = (0, 0)   # widest green blob seen, for diagnostics
+    reason = "no green blob"
     for i in range(1, n):
         x = int(stats[i, cv2.CC_STAT_LEFT])
         y = int(stats[i, cv2.CC_STAT_TOP])
         w = int(stats[i, cv2.CC_STAT_WIDTH])
         h = int(stats[i, cv2.CC_STAT_HEIGHT])
-        if w < min_bar_w_frac * W:
-            continue
-        if h < max(1, min_bar_h_frac * H) or h > max_bar_h_frac * H:
+        if w > widest[0]:
+            widest = (w, h)
+        if w < min_bar_w_frac * W or h < max(2, min_bar_h_frac * H) or h > max_bar_h_frac * H:
+            reason = "blob size off" if reason == "no green blob" else reason
             continue
         if w < min_bar_aspect * h:  # horizontal bar, not a vertical health bar
+            reason = "blob not horizontal"
             continue
         tx = _marker_x(yellow, x, x + w - 1, y, y + h - 1, near_x=near_x)
         if tx is None:  # no paired marker -> not the minigame
+            reason = "no marker paired"
             continue
         if best is None or w > best[0]:
             band = Band(left=x, right=x + w - 1, center=float(cent[i][0]),
                         pixels=int(stats[i, cv2.CC_STAT_AREA]))
             best = (w, band, tx)
+    if info is not None:
+        info["reason"] = "ok" if best else reason
+        info["green_blobs"] = n - 1
+        info["widest_green"] = widest
+        info["frame"] = (W, H)
     if best is None:
         return None, None
     return best[1], best[2]
@@ -332,8 +343,8 @@ class MinigameTracker:
     re-runs every frame, so it always re-acquires — it can't get stuck.
     """
 
-    def __init__(self, green_range, fish_range, min_bar_h_frac=0.04,
-                 min_bar_w_frac=0.05, max_bar_h_frac=0.75, min_bar_aspect=2.0,
+    def __init__(self, green_range, fish_range, min_bar_h_frac=0.015,
+                 min_bar_w_frac=0.04, max_bar_h_frac=0.85, min_bar_aspect=1.3,
                  max_jump_frac=0.6, track_grace=8):
         self.green_range = green_range
         self.fish_range = fish_range
@@ -348,6 +359,7 @@ class MinigameTracker:
     def reset(self):
         self.tracked_x = None
         self._misses = 0
+        self.debug_info = {}  # why detection matched / didn't, for --debug
 
     @property
     def tracking(self) -> bool:
@@ -362,10 +374,12 @@ class MinigameTracker:
         hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV)  # one conversion, two masks
         green = mask_in_hsv(hsv, *self.green_range)
         yellow = mask_in_hsv(hsv, *self.fish_range)
+        self.debug_info = {}
         band, tx = detect_minigame(
             green, yellow, min_bar_w_frac=self.min_bar_w_frac,
             min_bar_h_frac=self.min_bar_h_frac, max_bar_h_frac=self.max_bar_h_frac,
-            min_bar_aspect=self.min_bar_aspect, near_x=self.tracked_x)
+            min_bar_aspect=self.min_bar_aspect, near_x=self.tracked_x,
+            info=self.debug_info)
         if tx is None:
             self._miss()
             return band, None, green, yellow

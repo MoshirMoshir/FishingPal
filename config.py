@@ -81,11 +81,11 @@ class Config:
     # rows) rather than the fish icon hovering above it. Set False to track the
     # largest yellow blob anywhere in the region instead.
     track_in_bar: bool = True
-    # The minigame bar must be at least this fraction of the captured region's
-    # height — rejects very thin background green. Kept low because the capture
-    # area is already a tight slice of the window. Raise if a thin green bar is
-    # wrongly picked up; lower if the real bar is missed.
-    min_bar_h_frac: float = 0.05
+    # The green bar must be at least this fraction of the captured region's height
+    # — only to drop 1-2px specks. Kept very low because the bar is thin and the
+    # capture is already a tight slice (vertical health bars are rejected by aspect
+    # instead). Lower further if the real bar is missed; raise if specks sneak in.
+    min_bar_h_frac: float = 0.015
     # Capture area as a fraction of the focused game window (x, y, w, h in 0..1).
     # Default: centre third horizontally; vertically the 2nd quarter from the top
     # (window split into 4 rows, the bar sits in the upper-middle). Adjust with F7.
