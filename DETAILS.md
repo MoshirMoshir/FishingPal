@@ -81,12 +81,24 @@ so it follows the game across resolutions.
 **CPU.** Defaults keep it low even at 4K:
 - `capture_scale` `0.5` downsamples the slice before detection (a quarter of the
   pixels; the bar/line are still found and all thresholds are fractions).
-- The loop runs at full `target_fps` (default `30`) only while a catch is engaged;
-  the rest of the time it **idle-polls at ~10 fps**, so waiting between catches is
-  cheap. The controller is time-based, so the lower idle rate costs nothing.
+- The loop runs at full `target_fps` **only while a catch is engaged**; the rest
+  of the time it **idle-polls at ~10 fps**, so waiting between catches (most of the
+  armed time) is cheap.
 
-To trim further: tighten the F7 box (fewer captured pixels), lower `target_fps`
-(e.g. `20`), or set `capture_scale` to `0.25` at very high resolution.
+Because of that split, `target_fps` is effectively the *fishing-only* rate, so it
+defaults high (`60`) for tight control — see below. To trim CPU further: tighten
+the F7 box (fewer captured pixels), or set `capture_scale` to `0.25` at very high
+resolution. Lowering `target_fps` mostly just loosens control now; it only saves
+CPU during the brief catches.
+
+**Tightness vs. frame rate.** The mouse actuator is binary — one hold/release per
+frame — and the bar carries momentum, so a *low* fishing rate means long pulses
+that overshoot (the bar visibly bobs back and forth; fast fish briefly escape). A
+*higher* rate means shorter pulses and tighter tracking. In the controller sim,
+mean tracking error drops from ~25px at 20 fps to ~17px at 60 fps (`python
+controller.py` prints this). So `target_fps` `60` is the default; raise toward
+`90`+ for even tighter control if a catch's CPU spike is acceptable, or pair it
+with a smaller `hysteresis_px` for a tighter dead-band.
 
 **Hi-DPI / display scaling (4K at 150%, etc.).** The bot makes itself per-monitor
 DPI-aware on startup so window rects, the grab, and the overlay share one pixel
@@ -183,7 +195,7 @@ calibrate, which write it). Key fields:
 | `capture_frac` | Slice of the game window to capture, fractions `x/y/w/h` (0–1). Set it visually with **F7**. |
 | `capture_scale` | Downscale the slice before detection (`1.0` native, `0.5` = ¼ the pixels). Lower if CPU is high. |
 | `green` / `fish` | HSV `lower`/`upper` bounds for the zone and the marker (from calibration). |
-| `target_fps` | Loop rate while fishing (idle-polls at ~10 fps otherwise). Time-based control, so this trades reaction granularity, not stability. |
+| `target_fps` | Frame rate **while fishing** (idle-polls at ~10 fps otherwise, so this barely affects average CPU). Higher = shorter mouse pulses = tighter tracking; `60` is a good default, `90`+ even tighter. |
 | `control_lead` | Seconds to **lead the fish** by its velocity. Raise if the fish slips ahead of the bar. |
 | `control_kd` | Seconds to **look ahead on the bar** (brakes earlier). Raise if it overshoots/wobbles. |
 | `hysteresis_px` | Hold/release switching band. Raise to reduce twitchiness. |

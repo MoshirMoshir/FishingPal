@@ -21,7 +21,7 @@
     "h": 0.25
   },
   "capture_scale": 0.5,
-  "target_fps": 30,
+  "target_fps": 60,
   "invert_control": false,
   "auto_detect": true,
   "engage_frames": 2,

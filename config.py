@@ -89,11 +89,12 @@ class Config:
     # Downscale the captured area before detection (1.0 = native). 0.5 quarters
     # the pixel work; the bar/line are still found fine. Lower if CPU is high.
     capture_scale: float = 0.5
-    # Loop rate cap (the controller is time-based, so this trades CPU for
-    # reaction granularity, not stability). 30 tracks well at well under 1% CPU
-    # with capture_scale=0.5; drop to ~20 for even less, raise if tracking feels
-    # coarse.
-    target_fps: int = 30
+    # Frame rate WHILE FISHING (between catches the loop idle-polls at ~10 fps, so
+    # this barely affects average CPU). The binary mouse actuator applies one
+    # hold/release per frame, so a higher rate = shorter pulses = the momentum bar
+    # overshoots less = tighter tracking. ~60 tracks notably tighter than ~20;
+    # lower it only if a catch ever spikes CPU more than you like.
+    target_fps: int = 60
     # If the bot pushes the bar the WRONG way, flip this.
     invert_control: bool = False
 

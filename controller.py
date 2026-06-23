@@ -125,7 +125,7 @@ class TrackingController:
 # --------------------------------------------------------------------------- #
 # Closed-loop simulation: validate tracking against a momentum bar + fast fish.
 # --------------------------------------------------------------------------- #
-def _simulate(controller, *, seed=0, T=8.0, dt=1 / 120,
+def _simulate(controller, *, seed=0, T=8.0, dt=1 / 120, control_hz=None,
               bar_max=220.0, bar_accel=2000.0, fish_max=320.0, half=40.0):
     import random
 
@@ -133,6 +133,9 @@ def _simulate(controller, *, seed=0, T=8.0, dt=1 / 120,
     bar_x, bar_v, fish_x, fish_v = 250.0, 0.0, 250.0, 0.0
     t, next_change = 0.0, 0.0
     err_sum, frames, escapes = 0.0, 0, 0
+    action = RELEASE
+    ctrl_period = (1.0 / control_hz) if control_hz else 0.0
+    next_ctrl = 0.0
 
     while t < T:
         if t >= next_change:  # fish picks a new (possibly bar-beating) velocity
@@ -140,7 +143,11 @@ def _simulate(controller, *, seed=0, T=8.0, dt=1 / 120,
             next_change = t + rng.uniform(0.15, 0.7)
         fish_x = _clamp(fish_x + fish_v * dt, 0.0, 500.0)
 
-        action = controller.update(fish_x, bar_x, half * 2, now=t)
+        # The controller only runs at `control_hz` (the fishing frame rate); its
+        # action is held between updates, like the real binary mouse actuator.
+        if control_hz is None or t >= next_ctrl:
+            action = controller.update(fish_x, bar_x, half * 2, now=t)
+            next_ctrl = t + ctrl_period
 
         direction = 1.0 if action == HOLD else -1.0
         bar_v = _clamp(bar_v + direction * bar_accel * dt, -bar_max, bar_max)
@@ -180,6 +187,18 @@ def _self_test() -> None:
     assert pd_err < bb_err, "predictive controller should track tighter than bang-bang"
     assert pd_esc <= bb_esc, "predictive controller should escape no more than bang-bang"
     assert pd_err < 40, f"mean tracking error too high: {pd_err:.1f}px"
+
+    # Tracking tightness scales with the rate the controller runs at: a higher
+    # rate = shorter hold/release pulses, so the momentum bar overshoots less and
+    # the marker stays nearer the center. This is why the fishing loop runs at a
+    # high target_fps (idle polling stays slow for CPU).
+    n = len(seeds)
+    err20 = sum(_simulate(TrackingController(), seed=s, dt=1/480, control_hz=20)[0]
+                for s in seeds) / n
+    err60 = sum(_simulate(TrackingController(), seed=s, dt=1/480, control_hz=60)[0]
+                for s in seeds) / n
+    print(f"control rate: @20Hz err {err20:4.1f}px   @60Hz err {err60:4.1f}px (tighter)")
+    assert err60 < err20, "a higher control rate should track tighter"
     print("controller self-test OK")
 
 
