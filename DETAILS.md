@@ -1,7 +1,6 @@
 # FishingPal — details
 
-The deep dive: how detection and control work, every setting, the calibration
-modes, and the project layout. For install/run/controls, see the
+For install/run/controls, see the
 [README](README.md).
 
 ## Contents
@@ -25,8 +24,7 @@ game window ──grab slice──► OpenCV HSV ──► green zone center ┐
    error < 0 (marker left  of zone) ──► RELEASE           (zone drifts left)
 ```
 
-It's a feedback loop. Detection is **geometric and resolution-independent** — it
-looks for the *shape* of the minigame, not pixel counts. Each frame:
+Detection is **geometric and resolution-independent** - Each frame:
 
 1. **Find the bar.** Threshold the green color, then keep green blobs shaped like
    the bar: **wide** (the safe zone spans a real chunk of the frame — real bars
@@ -44,7 +42,7 @@ looks for the *shape* of the minigame, not pixel counts. Each frame:
 
 Because the detector re-runs from scratch every frame, it **always re-acquires** —
 losing the line for a moment (or moving the camera) can't leave it stuck. Every
-threshold is a *fraction of the captured frame*, so the same calibration works at
+threshold is a *fraction of the captured frame*, so the same calibration should work at
 any resolution or `capture_scale`.
 
 Run `python vision.py` for a headless self-test of all of the above (synthetic
@@ -264,4 +262,4 @@ python controller.py           # predictive-vs-naive control sim
   separate tension/reel gauge, if your UI has one, is ignored.
 - It needs the game visible and unobstructed; overlays or notifications over the
   bar can throw off detection.
-- Personal, single-player use.
+- Personal player use.
