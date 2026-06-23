@@ -279,18 +279,19 @@ def _marker_x(yellow, left, right, top, bot, *, icon_up_bars=3.0,
     return choice[2]
 
 
-def detect_minigame(green, yellow, *, min_bar_w_frac=0.04, min_bar_h_frac=0.015,
-                    max_bar_h_frac=0.85, min_bar_aspect=1.3, near_x=None, info=None):
+def detect_minigame(green, yellow, *, min_bar_w_frac=0.04, max_bar_h_frac=0.85,
+                    min_bar_aspect=1.3, near_x=None, info=None):
     """Find the fishing minigame: a wide-ish, horizontal green bar paired with a
     yellow marker (the line crossing the bar / the fish icon above it).
 
-    Geometry is expressed entirely as fractions of the captured frame, so it works
-    at any resolution or ``capture_scale``. The real discriminator is the
-    **pairing** (a green bar AND a marker aligned with it); the shape gates are
-    loose — wider than tall, a small minimum size — only to drop vertical/sideways
-    **health bars** and stray specks. Returns ``(band, target_x)`` or
-    ``(None, None)``. If ``info`` is a dict it is filled with why nothing matched
-    (for --debug), including the widest green blob seen vs the frame size.
+    The discriminators are **width** (a real fraction of the frame), **horizontal
+    aspect** (wider than tall — drops vertical/sideways health bars), and the
+    **green+marker pairing** (a bar AND a marker aligned with it — drops other
+    green HUD). There is deliberately **no minimum-height gate**: the bar is thin,
+    and a height threshold (especially a stale one from config) was rejecting the
+    real bar. Everything is resolution / ``capture_scale`` independent. Returns
+    ``(band, target_x)`` or ``(None, None)``. If ``info`` is a dict it is filled
+    with why nothing matched (for --debug): the widest green blob vs the frame.
     """
     H, W = green.shape[:2]
     kx = max(5, W // 40)  # bridge gaps the line / overlaid text punch in the bar
@@ -307,8 +308,8 @@ def detect_minigame(green, yellow, *, min_bar_w_frac=0.04, min_bar_h_frac=0.015,
         h = int(stats[i, cv2.CC_STAT_HEIGHT])
         if w > widest[0]:
             widest = (w, h)
-        if w < min_bar_w_frac * W or h < max(2, min_bar_h_frac * H) or h > max_bar_h_frac * H:
-            reason = "blob size off" if reason == "no green blob" else reason
+        if w < min_bar_w_frac * W or h < 2 or h > max_bar_h_frac * H:
+            reason = "blob too small/tall" if reason == "no green blob" else reason
             continue
         if w < min_bar_aspect * h:  # horizontal bar, not a vertical health bar
             reason = "blob not horizontal"
@@ -343,12 +344,11 @@ class MinigameTracker:
     re-runs every frame, so it always re-acquires — it can't get stuck.
     """
 
-    def __init__(self, green_range, fish_range, min_bar_h_frac=0.015,
-                 min_bar_w_frac=0.04, max_bar_h_frac=0.85, min_bar_aspect=1.3,
+    def __init__(self, green_range, fish_range, min_bar_w_frac=0.04,
+                 max_bar_h_frac=0.85, min_bar_aspect=1.3,
                  max_jump_frac=0.6, track_grace=8):
         self.green_range = green_range
         self.fish_range = fish_range
-        self.min_bar_h_frac = min_bar_h_frac
         self.min_bar_w_frac = min_bar_w_frac
         self.max_bar_h_frac = max_bar_h_frac
         self.min_bar_aspect = min_bar_aspect
@@ -377,9 +377,8 @@ class MinigameTracker:
         self.debug_info = {}
         band, tx = detect_minigame(
             green, yellow, min_bar_w_frac=self.min_bar_w_frac,
-            min_bar_h_frac=self.min_bar_h_frac, max_bar_h_frac=self.max_bar_h_frac,
-            min_bar_aspect=self.min_bar_aspect, near_x=self.tracked_x,
-            info=self.debug_info)
+            max_bar_h_frac=self.max_bar_h_frac, min_bar_aspect=self.min_bar_aspect,
+            near_x=self.tracked_x, info=self.debug_info)
         if tx is None:
             self._miss()
             return band, None, green, yellow
@@ -571,7 +570,7 @@ def _self_test() -> None:
             cv2.circle(im, (icon, rows[0] - 16), 9, (137, 242, 253), -1)
         return im
 
-    trk = MinigameTracker((GREEN[0], GREEN[1]), (FISH[0], FISH[1]), min_bar_h_frac=0.2)
+    trk = MinigameTracker((GREEN[0], GREEN[1]), (FISH[0], FISH[1]))
     # the line roams the whole track: acquire it even far OUTSIDE the green zone
     _, ax, _, _ = trk.update(scene((200, 300), 430))
     assert ax is not None and 424 <= ax <= 436 and trk.tracking, f"acquire failed: {ax}"
@@ -601,13 +600,23 @@ def _self_test() -> None:
     _, hbx, _, _ = trkh.update(hb)
     assert hbx is None and not trkh.tracking, f"vertical health bar not rejected: {hbx}"
 
-    # Thin health bar (wide but only a few px tall) is rejected by min height.
-    thin = np.full((140, 500, 3), (120, 60, 20), np.uint8)
-    cv2.rectangle(thin, (120, 60), (320, 66), (161, 250, 116), -1)
-    cv2.rectangle(thin, (219, 60), (222, 66), (137, 242, 253), -1)
-    trk2 = MinigameTracker((GREEN[0], GREEN[1]), (FISH[0], FISH[1]), min_bar_h_frac=0.4)
-    _, hx, _, _ = trk2.update(thin)
-    assert hx is None and not trk2.tracking, "thin bar should not acquire"
+    # A real bar only ~6% of the frame tall (Palworld's, with a tall capture) MUST
+    # be detected — there is no min-height gate; width + aspect + pairing decide.
+    # (Regression for the live "blob too small" reject: a 180x17 bar in 740x300.)
+    tb = np.full((300, 740, 3), (40, 35, 30), np.uint8)
+    cv2.rectangle(tb, (250, 150), (430, 167), (161, 250, 116), -1)  # 180x17 green zone
+    cv2.rectangle(tb, (330, 150), (335, 167), (137, 242, 253), -1)  # line
+    cv2.circle(tb, (332, 138), 7, (137, 242, 253), -1)              # fish icon above
+    trk3 = MinigameTracker((GREEN[0], GREEN[1]), (FISH[0], FISH[1]))
+    _, tbx, _, _ = trk3.update(tb)
+    assert tbx is not None and 327 <= tbx <= 338, f"thin real bar missed: {tbx}"
+
+    # A green bar with NO marker is rejected by the pairing (not by height).
+    nomark = np.full((140, 500, 3), (120, 60, 20), np.uint8)
+    cv2.rectangle(nomark, (120, 60), (320, 78), (161, 250, 116), -1)
+    trk2 = MinigameTracker((GREEN[0], GREEN[1]), (FISH[0], FISH[1]))
+    _, hx, _, _ = trk2.update(nomark)
+    assert hx is None and not trk2.tracking, "green bar with no marker should not acquire"
 
     # locate_bar: pick the fishing bar (has a marker) over a green decoy HUD bar.
     G, Y = (38, 70, 70), (85, 255, 255)

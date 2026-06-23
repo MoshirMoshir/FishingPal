@@ -188,7 +188,7 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
     scale = cfg.capture_scale
     # Detection geometry is all fractions of the captured frame, so it needs no
     # pixel-threshold scaling — it just works at any resolution / capture_scale.
-    tracker = MinigameTracker(green_t, fish_t, min_bar_h_frac=cfg.min_bar_h_frac)
+    tracker = MinigameTracker(green_t, fish_t)
     screen = Screen()
 
     ov = None

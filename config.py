@@ -81,11 +81,6 @@ class Config:
     # rows) rather than the fish icon hovering above it. Set False to track the
     # largest yellow blob anywhere in the region instead.
     track_in_bar: bool = True
-    # The green bar must be at least this fraction of the captured region's height
-    # — only to drop 1-2px specks. Kept very low because the bar is thin and the
-    # capture is already a tight slice (vertical health bars are rejected by aspect
-    # instead). Lower further if the real bar is missed; raise if specks sneak in.
-    min_bar_h_frac: float = 0.015
     # Capture area as a fraction of the focused game window (x, y, w, h in 0..1).
     # Default: centre third horizontally; vertically the 2nd quarter from the top
     # (window split into 4 rows, the bar sits in the upper-middle). Adjust with F7.
@@ -148,7 +143,6 @@ class Config:
             band_stability_ratio=float(
                 data.get("band_stability_ratio", defaults.band_stability_ratio)),
             track_in_bar=bool(data.get("track_in_bar", defaults.track_in_bar)),
-            min_bar_h_frac=float(data.get("min_bar_h_frac", defaults.min_bar_h_frac)),
             capture_frac={**defaults.capture_frac, **data.get("capture_frac", {})},
             capture_scale=float(data.get("capture_scale", defaults.capture_scale)),
             min_band_pixels=int(data.get("min_band_pixels", defaults.min_band_pixels)),
@@ -180,7 +174,6 @@ class Config:
             "dropout_grace": self.dropout_grace,
             "band_stability_ratio": self.band_stability_ratio,
             "track_in_bar": self.track_in_bar,
-            "min_bar_h_frac": self.min_bar_h_frac,
             "capture_frac": self.capture_frac,
             "capture_scale": self.capture_scale,
             "min_band_pixels": self.min_band_pixels,

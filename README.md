@@ -63,9 +63,9 @@ the minigame, not for pixel counts: a **wide, horizontal green bar** paired with
 right above it). Everything is expressed as a *fraction* of the captured frame, so
 the same calibration works at any resolution or `capture_scale`. Concretely, each
 frame it:
-1. finds green blobs and keeps the ones shaped like the bar — wide, not too tall,
-   horizontal aspect — which **rejects health bars** (vertical/sideways green) and
-   other HUD by shape;
+1. finds green blobs and keeps the ones shaped like the bar — a real fraction of
+   the width and **wider than tall** (no minimum height, since the bar is thin) —
+   which **rejects health bars** (vertical/sideways green) and other HUD by shape;
 2. for each candidate, sums the yellow mask per column across the bar's rows
    *extended upward to include the fish icon*; the line and icon stack at the same
    x, so that column dominates — robust even when the thin line alone is faint;
@@ -353,7 +353,6 @@ calibrate). Key fields:
 | `band_stability_ratio` | Reject a frame whose green band balloons past this ×median width (a background leak). `<= 1` disables. |
 | `invert_control` | Set `true` if the bot pushes the bar the **wrong way**. |
 | `track_in_bar` | Only affects the **calibrate** detection preview now; the live bot always pairs the green bar with the line + fish icon. |
-| `min_bar_h_frac` | The green bar must be at least this fraction of the captured slice's height — rejects thin background green. (Vertical/sideways health bars are rejected separately, by aspect.) Lower if the real bar is missed. |
 | `focus_title` | Pin a focus window by title (empty = capture it on arm; F5 to change). |
 | `auto_detect` | Only act while a green bar is detected. |
 | `require_marker` | During `--learn`/`--review`, only treat green as the bar if a fish marker is nearby. |
