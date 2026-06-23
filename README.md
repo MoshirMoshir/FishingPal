@@ -9,8 +9,13 @@ fish is caught.
 - 🪟 Captures just the **game window**, so it works at any resolution/window size.
 - 🔎 Only clicks while the minigame is actually on screen.
 - ⌨️ Simple hotkeys, an optional on-screen overlay, and a one-time color setup.
+- 🌐 **No mod, no server install — works on any server.** It's a client-side
+  script that just watches your screen and moves the mouse, so it runs on any
+  Windows client against any server (official, dedicated, or community). The usual
+  auto-fishing **mods** instead patch the game to skip / instant-complete the
+  catch and have to be installed on **both the server and every client**.
 
-> Personal, single-player automation. Use it on your own game and have fun.
+> Use it on your own game and have fun.
 
 ---
 

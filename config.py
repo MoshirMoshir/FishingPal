@@ -82,10 +82,10 @@ class Config:
     # largest yellow blob anywhere in the region instead.
     track_in_bar: bool = True
     # Capture area as a fraction of the focused game window (x, y, w, h in 0..1).
-    # Default: centre third horizontally; vertically the 2nd quarter from the top
-    # (window split into 4 rows, the bar sits in the upper-middle). Adjust with F7.
+    # Default brackets where Palworld's fishing bar appears (upper-middle, a bit
+    # wider than the safe zone so the marker stays in frame). Fine-tune with F7.
     capture_frac: dict = field(default_factory=lambda: {
-        "x": 0.33, "y": 0.25, "w": 0.34, "h": 0.25})
+        "x": 0.309, "y": 0.186, "w": 0.388, "h": 0.279})
     # Downscale the captured area before detection (1.0 = native). 0.5 quarters
     # the pixel work; the bar/line are still found fine. Lower if CPU is high.
     capture_scale: float = 0.5
