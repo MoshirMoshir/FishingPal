@@ -7,6 +7,8 @@ zone aligned with the fish until it's caught.
 Controls (default):
     F6  arm / disarm the bot
     F8  quit
+    F5  set the focused window as the target (the bot only acts on that window)
+    F7  setup mode: drag the overlay and move/resize the capture box, F7 to lock
 
 Usage:
     python autofish.py                # run with config.json (or defaults)
@@ -26,6 +28,10 @@ from collections import deque
 from config import Config
 from controller import HOLD, RELEASE, ControlParams, TrackingController
 from overlay import POSITIONS as OVERLAY_POSITIONS
+
+# Frame rate to poll at while waiting/idle (vs cfg.target_fps while fishing). Most
+# armed time is waiting, so a slower idle poll cuts CPU with no real downside.
+IDLE_FPS = 10
 
 
 def band_trustworthy(width: float, median: float, ratio: float) -> bool:
@@ -248,7 +254,12 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
           + (f"  (downscaled x{scale})" if scale < 1 else ""))
     print("Switch to Palworld, start a catch, and press the arm key.\n")
 
-    frame_time = 1.0 / max(1, cfg.target_fps)
+    # Run at the full rate only while actually fishing (or dragging the F7 box);
+    # poll slowly the rest of the time. Most armed time is spent *waiting* between
+    # catches, so this roughly halves CPU without hurting control or detection
+    # latency (the minigame is on screen for seconds; a ~0.1s catch is plenty).
+    fast_dt = 1.0 / max(1, cfg.target_fps)
+    idle_dt = 1.0 / max(1, min(cfg.target_fps, IDLE_FPS))
     last_log = last_ov = last_prev = 0.0
     dropout = 0
     prev_engaged = prev_focused = False
@@ -319,12 +330,13 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
                 prev_engaged = False
             prev_focused = focused
 
+            dots = "." * (int(now * 2) % 3 + 1)  # cheap looping . / .. / ...
             status = ("Press F5 to set window"
                       if state["focus"] is None and not state["armed"]
                       else "idle" if not state["armed"]
                       else "paused" if not focused
-                      else "FISHING" if minigame_active
-                      else "waiting")
+                      else "FISHING" + dots if minigame_active
+                      else "waiting for minigame")
             if (debug or live) and now - last_log > 0.2:
                 last_log = now
                 win_t = active_window_title()
@@ -393,9 +405,14 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
                         ov.set_preview(build_preview(frame, gmask, fmask, band, fish_x))
                     ov.update()
 
+            # Full rate while a catch is engaged (control, incl. brief coasts) or
+            # while dragging the F7 capture box (smooth); slow idle poll otherwise.
+            active = (state["armed"] and focused
+                      and (minigame_active or prev_engaged)) or state["move"]
+            period = fast_dt if active else idle_dt
             dt = time.perf_counter() - now
-            if dt < frame_time:
-                time.sleep(frame_time - dt)
+            if dt < period:
+                time.sleep(period - dt)
     finally:
         mouse.release()
         keyboard.clear_all_hotkeys()
