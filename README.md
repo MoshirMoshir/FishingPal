@@ -1,8 +1,8 @@
 # FishingPal — Palworld Auto-Fisher
 
 A lightweight screen-vision bot for the Palworld fishing minigame. It watches the
-game window, finds the green **safe zone** and the **fish/line marker**, and
-holds/releases the **left mouse button** to keep the marker in the zone until the
+game window, finds the **green bar** and the **fish/line marker**, and
+holds/releases the **left mouse button** to keep the marker in the green zone until the
 fish is caught.
 
 - 🎣 Pure screen vision — reads pixels only, no game files or memory access.
@@ -11,26 +11,25 @@ fish is caught.
 - ⌨️ Simple hotkeys, an optional on-screen overlay, and a one-time color setup.
 - 🌐 **No mod, no server install — works on any server.** It's a client-side
   script that just watches your screen and moves the mouse, so it runs on any
-  Windows client against any server (official, dedicated, or community). The usual
-  auto-fishing **mods** instead patch the game to skip / instant-complete the
-  catch and have to be installed on **both the server and every client**.
-
-> Use it on your own game and have fun.
+  Windows client against any server (official, dedicated, or community).
+> Sit back, relax, and watch it do the work after you get a fish on the line!
 
 ---
 
 ## Install
 
 Requires **Python 3.9+** on **Windows** (where Palworld runs). Use a **virtual
-environment** — it avoids `Access is denied` errors and won't touch your system
-Python:
+environment** — it should avoid `Access is denied` errors and won't touch your system
 
+Download a release and unzip it, open the folder, right click and select "open in terminal" (or if you know how to open that directory in the terminal that works too)
+
+After ensuring you are in the same folder, enter these commands:
 ```powershell
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Then run everything through that interpreter (e.g. `.venv\Scripts\python.exe
+Moving forward you'll run using venv (e.g. `.venv\Scripts\python.exe
 autofish.py`). Or activate the shell with `.venv\Scripts\Activate.ps1`; if
 PowerShell blocks it, first run `Set-ExecutionPolicy -Scope Process RemoteSigned`.
 
@@ -42,11 +41,9 @@ A couple of Windows notes:
 
 ## Run
 
+To run the program:
 ```powershell
-.venv\Scripts\python.exe autofish.py            # normal (overlay on)
-.venv\Scripts\python.exe autofish.py --nogui    # no on-screen overlay
-.venv\Scripts\python.exe autofish.py --debug    # print live detection info
-.venv\Scripts\python.exe autofish.py --live     # overlay shows what detection sees
+.venv\Scripts\python.exe autofish.py
 ```
 
 1. Launch it, then switch to **Palworld** and start fishing.
@@ -55,31 +52,30 @@ A couple of Windows notes:
 
 The repo ships with the Palworld colors, so most people can just install and fish.
 
+You can also add the following options if you so desire:
+- `--nogui` no on-screen overlay
+- `--debug` print live detection info
+- `--live`  overlay shows what detection sees
 ## Controls
 
 | Key | What it does |
 |-----|--------------|
-| **F6** | **Arm / disarm.** Armed = the bot watches for the minigame and plays it. Disarmed = it does nothing. |
+| **F6** | **Arm / disarm.** Armed = the bot watches the capture area for the minigame. Disarmed = it does nothing/deactivated. |
 | **F8** | **Quit.** |
-| **F5** | **Set the target window.** The bot only acts while *one* window is in front (so it pauses when you alt-tab away). It picks that window automatically when you arm; press **F5** while Palworld is focused to point it at the game explicitly. |
-| **F7** | **Setup mode (frame the bar).** Press once: the overlay becomes draggable **and** a translucent green box appears showing what the bot captures. Drag it and pull the **↘** corner to resize so it brackets the fishing bar. Press **F7** again to lock it in — your placement is saved. |
-
-That's the whole flow: **F5** (point at the game, optional) → **F7** (frame the
-bar, optional) → **F6** (fish). The overlay shows **ARMED/DISARMED** and the
-current status (`waiting for minigame`, `FISHING…`), and hides itself whenever
-Palworld isn't the focused window.
+| **F5** | **Set the target window.** The bot only acts while *one* window is in front (so it pauses when you alt-tab away). It picks that window automatically if you do not set it once it arms; press **F5** while Palworld is focused to point it at the window otherwise. |
+| **F7** | **Setup mode (frame the bar).** Press once: the overlay becomes draggable **and** a translucent green box appears showing what the bot captures. Drag it and pull the **↘** corner to resize so it brackets the fishing bar (It should automatically be set the correct size, but if not you are free to adjust. Press **F7** again to lock it in — your placement is saved. |
 
 > **Tip:** if detection ever looks off, run with `--live` — the overlay gains a
-> little pane showing exactly what the bot sees (green = zone, white = line). It
-> makes "why isn't it catching?" obvious at a glance.
+> little pane showing exactly what the bot sees (green = zone, white = line).
 
 ## Calibration (usually not needed)
 
-Detection is driven by two colors — the green safe zone and the yellow line/fish
-marker — and the repo already ships with Palworld's. If your game looks different
+Detection is driven by two colors — the green bar and the yellow line/fish
+marker — and the repo already ships with my calibrations. If your game looks different
 (mods, HDR, a heavily-tinted scene) and detection struggles, you can re-learn the
-colors from a few screenshots:
+colors from a few screenshots.
 
+Take a few screenshots of your screen containing the minigame and put them in a folder (I use "samples"), then run this command:
 ```powershell
 .venv\Scripts\python.exe calibrate.py --review samples\
 ```
@@ -95,25 +91,11 @@ The full set of calibration modes (hex, batch-learn, manual, headless) is in
 - **Doesn't detect / acts on the wrong thing** → run `--live` and look at the
   pane. If the bar isn't framed, press **F7** and drag the green box over it. If
   the bar shows but there's no white line, the line color needs a recalibrate.
-- **High CPU** → press **F7** and tighten the capture box to just the bar; you can
-  also lower `target_fps` (e.g. to `20`) in `config.json`.
-- **Misses live but calibration looked fine (esp. 1440p → scaled 4K)** → almost
-  always Windows display scaling; the bot handles it now, just re-frame with
+- **High CPU/causes LAG** → press **F7** and reduce capture box as much as possible while still capturing the minigame area; you can
+  also lower `target_fps` in `config.json`.
+- **Not tracking fish fast enough** → increase the `target_fps` in `config.json`, though this will require more CPU.
+- **Misses live but calibration looked fine → almost
+  always Windows display scaling; make sure the capture window completely captures the minigame and re-frame with
   **F7** if your overlay position shifted.
 
-More fixes and all the tuning knobs are in **[DETAILS.md](DETAILS.md)**.
-
-## How it works (in brief)
-
-Every frame: grab the game-window slice → threshold the green and yellow colors →
-find a **wide horizontal green bar paired with a yellow marker** (the line + the
-fish icon above it) → steer the mouse to keep them aligned. It recognizes the
-minigame by *shape* (a fraction of the frame, so it's resolution-independent), and
-a small **predictive controller** leads the moving fish so the zone doesn't
-overshoot. Full write-up — detection, the controller, settings, and project
-layout — in **[DETAILS.md](DETAILS.md)**.
-
-```powershell
-.venv\Scripts\python.exe vision.py        # detection self-test (no game needed)
-.venv\Scripts\python.exe controller.py    # controller sim: predictive vs naive
-```
+More fixes are in **[DETAILS.md](DETAILS.md)**.
