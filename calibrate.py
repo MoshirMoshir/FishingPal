@@ -24,6 +24,12 @@ import numpy as np
 from config import Config
 from vision import annotate, color_mask, detect, find_band, find_marker_x, locate_bar
 
+# Pixel-count thresholds for the calibrate-time preview/locate helpers only. The
+# live bot's detector is geometric (no pixel counts), so these don't belong in the
+# shared config — they live here, next to the only code that uses them.
+MIN_BAND_PIXELS = 150
+MIN_FISH_PIXELS = 12
+
 
 def _persist(cfg, path, colors=False, region=False):
     """Save settings. With an explicit --config path, write one combined file;
@@ -152,7 +158,7 @@ def _sample_located(img, green_rng, fish_rng, cfg, require_marker):
     pixel arrays (either may be None), or None if the bar wasn't found.
     """
     loc = locate_bar(img, green_rng, fish_rng, require_marker=require_marker,
-                     min_fish_pixels=cfg.min_fish_pixels)
+                     min_fish_pixels=MIN_FISH_PIXELS)
     if loc is None:
         return None
     crop = img[loc["top"]:loc["top"] + loc["height"], loc["left"]:loc["left"] + loc["width"]]
@@ -193,13 +199,13 @@ def _learn_from_images(cfg, paths, require_marker, rounds=3):
     report = []
     for p, img in imgs:
         loc = locate_bar(img, g_rng, f_rng, require_marker=require_marker,
-                         min_fish_pixels=cfg.min_fish_pixels)
+                         min_fish_pixels=MIN_FISH_PIXELS)
         if loc is None:
             report.append((p, "MISS", None, None))
             continue
         crop = img[loc["top"]:loc["top"] + loc["height"], loc["left"]:loc["left"] + loc["width"]]
         band, fx, _, _ = detect(crop, cfg.green.as_tuples(), cfg.fish.as_tuples(),
-                                cfg.min_band_pixels, cfg.min_fish_pixels, cfg.track_in_bar)
+                                MIN_BAND_PIXELS, MIN_FISH_PIXELS, cfg.track_in_bar)
         status = "OK" if (band is not None and fx is not None) else "PARTIAL"
         report.append((p, status, band.center if band else None, fx))
     return report
@@ -317,8 +323,8 @@ def _correct_image(img, green_s, fish_s, cfg, tag):
         g_rng = _range_from(green_s + [gpix])
         f_rng = _range_from(fish_s + [lpix], tol=LINE_TOL) if (fish_s or lpix is not None) \
             else (cfg.fish.lower, cfg.fish.upper)
-        band, fxc, gm, _ = detect(area, g_rng, f_rng, cfg.min_band_pixels,
-                                  cfg.min_fish_pixels, cfg.track_in_bar)
+        band, fxc, gm, _ = detect(area, g_rng, f_rng, MIN_BAND_PIXELS,
+                                  MIN_FISH_PIXELS, cfg.track_in_bar)
         fm_show = color_mask(area, *f_rng)  # full marker mask, for color feedback
         key = _show(_detection_view(area, band, fxc, gm, fm_show,
                                     f"{tag}: AFTER your fix",
@@ -353,14 +359,14 @@ def _review_calibrate(cfg, image_paths, path):
     for idx, (p, img) in enumerate(frames):
         tag = f"[{idx + 1}/{len(frames)}] {os.path.basename(p)}"
         loc = locate_bar(img, g_cur, f_cur, require_marker=cfg.require_marker,
-                         min_fish_pixels=cfg.min_fish_pixels)
+                         min_fish_pixels=MIN_FISH_PIXELS)
         choice = "n"
         crop = gm = used = None
         if loc is not None:
             crop = img[loc["top"]:loc["top"] + loc["height"],
                        loc["left"]:loc["left"] + loc["width"]]
-            band, fx, gm, used = detect(crop, g_cur, f_cur, cfg.min_band_pixels,
-                                        cfg.min_fish_pixels, cfg.track_in_bar)
+            band, fx, gm, used = detect(crop, g_cur, f_cur, MIN_BAND_PIXELS,
+                                        MIN_FISH_PIXELS, cfg.track_in_bar)
             # Show the FULL marker mask so the icon is visible if its color
             # matches; sampling still uses the clean in-bar/icon region (`used`).
             fm_show = color_mask(crop, *f_cur)
@@ -447,7 +453,7 @@ def _sample_calibrate(cfg, image_paths, path) -> None:
     for p, f in frames:
         crop = f[r["top"]:r["top"] + r["height"], r["left"]:r["left"] + r["width"]]
         band, fx, gm, fm = detect(crop, cfg.green.as_tuples(), cfg.fish.as_tuples(),
-                                  cfg.min_band_pixels, cfg.min_fish_pixels, cfg.track_in_bar)
+                                  MIN_BAND_PIXELS, MIN_FISH_PIXELS, cfg.track_in_bar)
         overlay = annotate(crop, band, fx)
         masks = cv2.cvtColor(cv2.bitwise_or(gm, fm), cv2.COLOR_GRAY2BGR)
         view = np.vstack([overlay, masks]) if overlay.shape == masks.shape else overlay
@@ -487,15 +493,15 @@ def _auto_region_from_green(frame, green_range, pad: int = 14):
 
 
 def _report_detection(crop, cfg) -> None:
-    band = find_band(color_mask(crop, *cfg.green.as_tuples()), cfg.min_band_pixels)
-    fish_x = find_marker_x(color_mask(crop, *cfg.fish.as_tuples()), cfg.min_fish_pixels)
+    band = find_band(color_mask(crop, *cfg.green.as_tuples()), MIN_BAND_PIXELS)
+    fish_x = find_marker_x(color_mask(crop, *cfg.fish.as_tuples()), MIN_FISH_PIXELS)
     print("  green band:", "center=%.0f width=%d px=%d" % (band.center, band.width, band.pixels)
           if band else "NOT FOUND (tune 'green' in config.json)")
     print("  fish marker:", "x=%.0f" % fish_x if fish_x is not None
           else "NOT FOUND (tune 'fish' in config.json)")
 
 
-def _auto_calibrate(cfg, frame, origin, live, path) -> None:
+def _auto_calibrate(cfg, frame, origin, path) -> None:
     """No-window calibration: find the bar and save config.json."""
     region = _auto_region_from_green(frame, cfg.green.as_tuples())
     if region is None:
@@ -507,13 +513,8 @@ def _auto_calibrate(cfg, frame, origin, live, path) -> None:
     cfg.region = {"left": region["left"] + origin[0], "top": region["top"] + origin[1],
                   "width": region["width"], "height": region["height"]}
     print(f"Detected region: {cfg.region}")
-    if live:
-        from vision import ScreenGrabber
-
-        crop = ScreenGrabber(cfg.region).grab()
-    else:
-        r = region
-        crop = frame[r["top"]:r["top"] + r["height"], r["left"]:r["left"] + r["width"]]
+    r = region
+    crop = frame[r["top"]:r["top"] + r["height"], r["left"]:r["left"] + r["width"]]
     _report_detection(crop, cfg)
     _persist(cfg, path, colors=True, region=True)
     print("Saved. Run `python autofish.py --debug` and sanity-check the readout.")
@@ -602,7 +603,7 @@ def main() -> None:
                   "Running auto-calibration. For the interactive tuner instead, run:\n"
                   "  pip uninstall -y opencv-python-headless opencv-python\n"
                   "  pip install opencv-python\n")
-        _auto_calibrate(cfg, frame, origin, False, args.config)
+        _auto_calibrate(cfg, frame, origin, args.config)
         return
 
     # 1) Pick the region bracketing the horizontal fishing bar (scaled to fit,
@@ -635,8 +636,8 @@ def main() -> None:
         f_lo, f_hi = _read_color("fish")
         green_mask = color_mask(crop, g_lo, g_hi)
         fish_mask = color_mask(crop, f_lo, f_hi)
-        band = find_band(green_mask, cfg.min_band_pixels)
-        fish_x = find_marker_x(fish_mask, cfg.min_fish_pixels)
+        band = find_band(green_mask, MIN_BAND_PIXELS)
+        fish_x = find_marker_x(fish_mask, MIN_FISH_PIXELS)
 
         overlay = annotate(crop, band, fish_x)
         if band and fish_x is not None:

@@ -64,8 +64,10 @@ right above it). Everything is expressed as a *fraction* of the captured frame, 
 the same calibration works at any resolution or `capture_scale`. Concretely, each
 frame it:
 1. finds green blobs and keeps the ones shaped like the bar — a real fraction of
-   the width and **wider than tall** (no minimum height, since the bar is thin) —
-   which **rejects health bars** (vertical/sideways green) and other HUD by shape;
+   the width and **much wider than tall** (aspect ≥ ~4; no minimum height, since
+   the bar is thin). This rejects **health bars** (vertical/sideways green) *and*
+   blobby greens like **water/terrain** (roughly square), which is what stops most
+   false positives;
 2. for each candidate, sums the yellow mask per column across the bar's rows
    *extended upward to include the fish icon*; the line and icon stack at the same
    x, so that column dominates — robust even when the thin line alone is faint;
@@ -372,6 +374,10 @@ it gets twitchy instead, lower `pos_smooth`/`vel_smooth` toward ~0.4 or raise
 - **Clicks do nothing in-game** → run the terminal as Administrator; confirm
   `pydirectinput` installed (`Input backend:` line on startup should say so).
 - **It chases the fish the wrong way** → set `"invert_control": true`.
+- **Acts on something that isn't the minigame** (e.g. green water + a foam edge) →
+  the aspect gate (bar much wider than tall) drops most of these, but it's a
+  best-effort filter. Tighten the **F7** capture box so only the bar's strip is in
+  view, which removes the background entirely.
 - **Never engages** → run `--live` to see what detection sees. Capture box off the
   bar (wrong scene / DPI) → re-place it with **F7**; bar visible but no white line
   → recalibrate the line color; either way `--debug` `band`/`line` should read

@@ -27,20 +27,6 @@ class Band:
         return self.right - self.left + 1
 
 
-class ScreenGrabber:
-    """Fast capture of a fixed screen rectangle as a BGR image."""
-
-    def __init__(self, region: dict):
-        import mss  # imported lazily so vision can be tested without a display
-
-        self.region = region
-        self._sct = mss.mss()
-
-    def grab(self) -> np.ndarray:
-        raw = np.asarray(self._sct.grab(self.region))  # BGRA
-        return cv2.cvtColor(raw, cv2.COLOR_BGRA2BGR)
-
-
 class Screen:
     """Capture the whole virtual desktop (all monitors), or any sub-rectangle of
     it — used to auto-locate the bar regardless of resolution/monitor."""
@@ -280,16 +266,16 @@ def _marker_x(yellow, left, right, top, bot, *, icon_up_bars=3.0,
 
 
 def detect_minigame(green, yellow, *, min_bar_w_frac=0.04, max_bar_h_frac=0.85,
-                    min_bar_aspect=1.3, near_x=None, info=None):
-    """Find the fishing minigame: a wide-ish, horizontal green bar paired with a
+                    min_bar_aspect=4.0, near_x=None, info=None):
+    """Find the fishing minigame: a wide, horizontal green bar paired with a
     yellow marker (the line crossing the bar / the fish icon above it).
 
     The discriminators are **width** (a real fraction of the frame), **horizontal
-    aspect** (wider than tall — drops vertical/sideways health bars), and the
-    **green+marker pairing** (a bar AND a marker aligned with it — drops other
-    green HUD). There is deliberately **no minimum-height gate**: the bar is thin,
-    and a height threshold (especially a stale one from config) was rejecting the
-    real bar. Everything is resolution / ``capture_scale`` independent. Returns
+    aspect** (the bar is much wider than tall — this both drops vertical/sideways
+    health bars and rejects blobby false positives like green water/terrain, which
+    are roughly square), and the **green+marker pairing** (a bar AND a marker
+    aligned with it — drops other green HUD). There is no minimum-height gate (the
+    bar is thin). Everything is resolution / ``capture_scale`` independent. Returns
     ``(band, target_x)`` or ``(None, None)``. If ``info`` is a dict it is filled
     with why nothing matched (for --debug): the widest green blob vs the frame.
     """
@@ -345,7 +331,7 @@ class MinigameTracker:
     """
 
     def __init__(self, green_range, fish_range, min_bar_w_frac=0.04,
-                 max_bar_h_frac=0.85, min_bar_aspect=1.3,
+                 max_bar_h_frac=0.85, min_bar_aspect=4.0,
                  max_jump_frac=0.6, track_grace=8):
         self.green_range = green_range
         self.fish_range = fish_range
@@ -560,7 +546,7 @@ def _self_test() -> None:
     # MinigameTracker (ratio-based): pair a wide green bar with a yellow marker,
     # follow it by continuity, fall back to the fish icon, re-acquire after a loss
     # (never get stuck), and reject health bars.
-    def scene(zone, line, extra_line=None, icon=None, rows=(50, 90), shape=(140, 500)):
+    def scene(zone, line, extra_line=None, icon=None, rows=(60, 80), shape=(140, 500)):
         im = np.full((*shape, 3), (120, 60, 20), np.uint8)
         cv2.rectangle(im, (zone[0], rows[0]), (zone[1], rows[1]), (161, 250, 116), -1)
         for lx in (line, extra_line):

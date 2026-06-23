@@ -89,9 +89,6 @@ class Config:
     # Downscale the captured area before detection (1.0 = native). 0.5 quarters
     # the pixel work; the bar/line are still found fine. Lower if CPU is high.
     capture_scale: float = 0.5
-    # Minimum matching pixels for a detection to count (filters noise).
-    min_band_pixels: int = 150
-    min_fish_pixels: int = 12
     # Loop rate cap (the controller is time-based, so this trades CPU for
     # reaction granularity, not stability). 30 tracks well at well under 1% CPU
     # with capture_scale=0.5; drop to ~20 for even less, raise if tracking feels
@@ -145,8 +142,6 @@ class Config:
             track_in_bar=bool(data.get("track_in_bar", defaults.track_in_bar)),
             capture_frac={**defaults.capture_frac, **data.get("capture_frac", {})},
             capture_scale=float(data.get("capture_scale", defaults.capture_scale)),
-            min_band_pixels=int(data.get("min_band_pixels", defaults.min_band_pixels)),
-            min_fish_pixels=int(data.get("min_fish_pixels", defaults.min_fish_pixels)),
             target_fps=int(data.get("target_fps", defaults.target_fps)),
             invert_control=bool(data.get("invert_control", defaults.invert_control)),
             auto_detect=bool(data.get("auto_detect", defaults.auto_detect)),
@@ -176,8 +171,6 @@ class Config:
             "track_in_bar": self.track_in_bar,
             "capture_frac": self.capture_frac,
             "capture_scale": self.capture_scale,
-            "min_band_pixels": self.min_band_pixels,
-            "min_fish_pixels": self.min_fish_pixels,
             "target_fps": self.target_fps,
             "invert_control": self.invert_control,
             "auto_detect": self.auto_detect,
