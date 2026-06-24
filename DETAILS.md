@@ -27,11 +27,12 @@ game window ──grab slice──► OpenCV HSV ──► green zone center ┐
 Detection is **geometric and resolution-independent** - Each frame:
 
 1. **Find the bar.** Threshold the green color, then keep green blobs shaped like
-   the bar: **wide** (the safe zone spans a real chunk of the frame — real bars
-   run ~26% of the width) and **much wider than tall** (aspect ≥ ~4). The width
-   test rejects stray green **slivers** (the most common false positive); the
-   aspect test rejects **health bars** (vertical/sideways) and blobby **water /
-   terrain** (roughly square). There's no minimum-height gate — the bar is thin.
+   the bar by **aspect ratio** — clearly wider than tall, but not a hairline
+   (roughly 4–22× wider than high). That single band rejects both the
+   false positives that look nothing like the bar: roughly-**square** green (water,
+   terrain, health bars) below the band, and thin green **slivers** above it. A
+   small width floor drops tiny specks. There's no minimum-height gate — the bar is
+   thin, and aspect already covers length, so even the smallest safe zone qualifies.
 2. **Pair it with the marker.** For each bar candidate, sum the yellow mask per
    column across the bar's rows, *extended upward to include the fish icon*. The
    line (in the bar) and the icon (above it) stack at the same x, so that column
@@ -220,9 +221,9 @@ sooner) by ~0.03 each. If it gets twitchy, lower `pos_smooth`/`vel_smooth` towar
   `pydirectinput` installed (the `Input backend:` line on startup says which).
 - **Chases the bar the wrong way** → `"invert_control": true`.
 - **Acts on something that isn't the minigame** (a green sliver, or water + a foam
-  edge) → the width + aspect gates drop most of these. If one slips through,
-  tighten the **F7** box so the real bar fills more of the frame; if a genuinely
-  narrow safe zone is *missed*, loosen the box so the bar is a larger share.
+  edge) → the aspect-band gate (a real bar is ~4–22× wider than tall) drops these
+  by shape, independent of the capture box. If one still slips through, tighten the
+  **F7** box so the stray green is out of frame.
 - **Never engages** → `--live` and look at the pane. Box off the bar → re-place
   with **F7**; bar shows but no white line → recalibrate the line color. `--debug`
   `band`/`line` should read numbers, not `0`.
