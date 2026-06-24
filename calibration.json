@@ -1,0 +1,28 @@
+{
+  "green": {
+    "lower": [
+      64,
+      94,
+      216
+    ],
+    "upper": [
+      81,
+      250,
+      255
+    ]
+  },
+  "fish": {
+    "lower": [
+      22,
+      76,
+      198
+    ],
+    "upper": [
+      34,
+      152,
+      255
+    ]
+  },
+  "track_in_bar": true,
+  "require_marker": true
+}

@@ -1,0 +1,9 @@
+# Core (all platforms)
+mss>=9.0
+numpy>=1.24
+opencv-python>=4.8        # GUI build; needed for calibrate.py
+keyboard>=0.13.5          # global hotkeys (F6/F8)
+pynput>=1.7              # cross-platform mouse fallback
+
+# Windows: preferred mouse backend so Palworld registers the clicks.
+pydirectinput>=1.0.4 ; sys_platform == "win32"

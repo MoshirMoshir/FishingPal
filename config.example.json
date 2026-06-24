@@ -1,0 +1,33 @@
+{
+  "region": {
+    "left": 600,
+    "top": 80,
+    "width": 760,
+    "height": 120
+  },
+  "control_kd": 0.14,
+  "control_lead": 0.09,
+  "hysteresis_px": 3.0,
+  "pos_smooth": 0.6,
+  "vel_smooth": 0.35,
+  "max_jump_px": 0.0,
+  "adapt": true,
+  "dropout_grace": 6,
+  "band_stability_ratio": 1.6,
+  "capture_frac": {
+    "x": 0.309,
+    "y": 0.186,
+    "w": 0.388,
+    "h": 0.279
+  },
+  "capture_scale": 0.5,
+  "target_fps": 60,
+  "invert_control": false,
+  "auto_detect": true,
+  "engage_frames": 2,
+  "disengage_frames": 6,
+  "focus_title": "",
+  "arm_hotkey": "f6",
+  "quit_hotkey": "f8",
+  "overlay_xy": null
+}
