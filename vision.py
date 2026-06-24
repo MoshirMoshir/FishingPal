@@ -265,18 +265,19 @@ def _marker_x(yellow, left, right, top, bot, *, icon_up_bars=3.0,
     return choice[2]
 
 
-def detect_minigame(green, yellow, *, min_bar_w_frac=0.18, max_bar_h_frac=0.85,
-                    min_bar_aspect=4.0, near_x=None, info=None):
-    """Find the fishing minigame: a wide, horizontal green bar paired with a
-    yellow marker (the line crossing the bar / the fish icon above it).
+def detect_minigame(green, yellow, *, min_bar_w_frac=0.10, max_bar_h_frac=0.85,
+                    min_bar_aspect=4.0, max_bar_aspect=22.0, near_x=None, info=None):
+    """Find the fishing minigame: a horizontal green bar paired with a yellow
+    marker (the line crossing the bar / the fish icon above it).
 
-    The discriminators are **width** (the safe zone is a substantial fraction of
-    the captured frame — real bars run ~25%+, while stray green slivers are far
-    narrower), **horizontal aspect** (much wider than tall — drops vertical health
-    bars and roughly-square green water/terrain blobs), and the **green+marker
-    pairing** (a bar AND a marker aligned with it — drops other green HUD). No
-    minimum-height gate (the bar is thin). All ratios of the frame, so it's
-    resolution / ``capture_scale`` independent. Returns ``(band, target_x)`` or
+    The shape discriminator is the bar's **aspect ratio**: a real safe zone is
+    clearly wider than tall but not a hairline — empirically aspect ~6-14 across
+    its full length range. That single band rejects both **roughly-square** green
+    (water / terrain / health bars, aspect < ~4) and **hairline slivers** of green
+    UI (aspect > ~22), which width alone can't separate once the safe zone is
+    small. Plus a small width floor (drop tiny specks) and the **green+marker
+    pairing** (drops other green HUD). All ratios of the frame, so it's resolution
+    / ``capture_scale`` independent. Returns ``(band, target_x)`` or
     ``(None, None)``. If ``info`` is a dict it is filled with why nothing matched
     (for --debug): the widest green blob vs the frame.
     """
@@ -298,8 +299,11 @@ def detect_minigame(green, yellow, *, min_bar_w_frac=0.18, max_bar_h_frac=0.85,
         if w < min_bar_w_frac * W or h < 2 or h > max_bar_h_frac * H:
             reason = "blob too small/tall" if reason == "no green blob" else reason
             continue
-        if w < min_bar_aspect * h:  # horizontal bar, not a vertical health bar
+        if w < min_bar_aspect * h:  # too square / vertical (water, health bar)
             reason = "blob not horizontal"
+            continue
+        if w > max_bar_aspect * h:  # too thin (a hairline green sliver)
+            reason = "blob too thin"
             continue
         tx = _marker_x(yellow, x, x + w - 1, y, y + h - 1, near_x=near_x)
         if tx is None:  # no paired marker -> not the minigame
@@ -331,14 +335,15 @@ class MinigameTracker:
     re-runs every frame, so it always re-acquires — it can't get stuck.
     """
 
-    def __init__(self, green_range, fish_range, min_bar_w_frac=0.18,
-                 max_bar_h_frac=0.85, min_bar_aspect=4.0,
+    def __init__(self, green_range, fish_range, min_bar_w_frac=0.10,
+                 max_bar_h_frac=0.85, min_bar_aspect=4.0, max_bar_aspect=22.0,
                  max_jump_frac=0.6, track_grace=8):
         self.green_range = green_range
         self.fish_range = fish_range
         self.min_bar_w_frac = min_bar_w_frac
         self.max_bar_h_frac = max_bar_h_frac
         self.min_bar_aspect = min_bar_aspect
+        self.max_bar_aspect = max_bar_aspect
         self.max_jump_frac = max_jump_frac
         self.track_grace = track_grace
         self.reset()
@@ -365,7 +370,8 @@ class MinigameTracker:
         band, tx = detect_minigame(
             green, yellow, min_bar_w_frac=self.min_bar_w_frac,
             max_bar_h_frac=self.max_bar_h_frac, min_bar_aspect=self.min_bar_aspect,
-            near_x=self.tracked_x, info=self.debug_info)
+            max_bar_aspect=self.max_bar_aspect, near_x=self.tracked_x,
+            info=self.debug_info)
         if tx is None:
             self._miss()
             return band, None, green, yellow
@@ -605,9 +611,10 @@ def _self_test() -> None:
     _, hx, _, _ = trk2.update(nomark)
     assert hx is None and not trk2.tracking, "green bar with no marker should not acquire"
 
-    # Real-world width gate (from live logs): narrow green slivers + a marker were
-    # wrongly engaging. Real safe zones are ~26% of the frame wide; these are <=12%
-    # and must be REJECTED, while the real bar (same frame) is ACCEPTED.
+    # Real-world aspect gate (from live logs at 744x301). Real safe zones span
+    # aspect ~6-14 and must be ACCEPTED across their whole length range — including
+    # the SMALLEST (108x15, only ~14% of the frame wide). Hairline green slivers
+    # (89x3, aspect ~30) and small/narrow blobs (51x11, 32x8) must be REJECTED.
     def bar744(gw, gh, marker=True):
         im = np.full((301, 744, 3), (40, 35, 30), np.uint8)
         cv2.rectangle(im, (300, 150), (300 + gw, 150 + gh), (161, 250, 116), -1)
@@ -616,16 +623,17 @@ def _self_test() -> None:
                           (137, 242, 253), -1)
         return im
 
-    for gw, gh in [(89, 3), (90, 3), (51, 11), (41, 10), (32, 8)]:
+    for gw, gh in [(89, 3), (90, 3), (89, 2), (51, 11), (41, 10), (32, 8)]:
         _, fpx, _, _ = MinigameTracker((GREEN[0], GREEN[1]),
                                        (FISH[0], FISH[1])).update(bar744(gw, gh))
-        assert fpx is None, f"narrow false positive {gw}x{gh} should be rejected: {fpx}"
-    _, okx, _, _ = MinigameTracker((GREEN[0], GREEN[1]),
-                                   (FISH[0], FISH[1])).update(bar744(198, 16))
-    assert okx is not None, "real 198x16 bar (26% wide) must be detected"
+        assert fpx is None, f"false positive {gw}x{gh} should be rejected: {fpx}"
+    for gw, gh in [(108, 15), (105, 16), (198, 16)]:  # smallest .. normal real bar
+        _, okx, _, _ = MinigameTracker((GREEN[0], GREEN[1]),
+                                       (FISH[0], FISH[1])).update(bar744(gw, gh))
+        assert okx is not None, f"real {gw}x{gh} bar must be detected, got None"
     # ...and at a smaller window (314x133) the proportional bar still detects.
     small = np.full((133, 314, 3), (40, 35, 30), np.uint8)
-    cv2.rectangle(small, (110, 64), (192, 70), (161, 250, 116), -1)  # 82x6, 26% wide
+    cv2.rectangle(small, (110, 64), (192, 70), (161, 250, 116), -1)  # 82x6
     cv2.rectangle(small, (149, 62), (153, 72), (137, 242, 253), -1)
     cv2.circle(small, (151, 56), 5, (137, 242, 253), -1)
     _, smx, _, _ = MinigameTracker((GREEN[0], GREEN[1]), (FISH[0], FISH[1])).update(small)
