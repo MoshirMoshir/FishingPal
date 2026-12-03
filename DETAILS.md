@@ -209,6 +209,7 @@ calibrate, which write it). Key fields:
 | `focus_title` | Pin a focus window by title (empty = capture on arm; F5 to change). |
 | `region` | Fallback screen rectangle, used only if the window rect can't be read. |
 | `arm_hotkey` / `quit_hotkey` | Global hotkeys (default `f6` / `f8`). |
+| `overlay_xy` | Where you dragged the overlay with **F7** (`null` = use `--overlay-pos`). |
 
 **If the fish still escapes:** confirm `--debug` shows steady `band`/`line` and
 sane velocities, then bump `control_lead` (chase sooner) and `control_kd` (brake

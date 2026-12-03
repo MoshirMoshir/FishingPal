@@ -94,7 +94,7 @@ The full set of calibration modes (hex, batch-learn, manual, headless) is in
 - **High CPU/causes LAG** → press **F7** and reduce capture box as much as possible while still capturing the minigame area; you can
   also lower `target_fps` in `config.json`.
 - **Not tracking fish fast enough** → increase the `target_fps` in `config.json`, though this will require more CPU.
-- **Misses live but calibration looked fine → almost
+- **Misses live but calibration looked fine** → almost
   always Windows display scaling; make sure the capture window completely captures the minigame and re-frame with
   **F7** if your overlay position shifted.
 
