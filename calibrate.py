@@ -321,7 +321,8 @@ def _correct_image(img, green_s, fish_s, cfg, tag):
             f"STEP 3/3  {tag}: box the LINE (the thin marker), ENTER (c=skip)", area))
 
         g_rng = _range_from(green_s + [gpix])
-        f_rng = _range_from(fish_s + [lpix], tol=LINE_TOL) if (fish_s or lpix is not None) \
+        fish_samples = fish_s + ([lpix] if lpix is not None else [])  # line box skippable
+        f_rng = _range_from(fish_samples, tol=LINE_TOL) if fish_samples \
             else (cfg.fish.lower, cfg.fish.upper)
         band, fxc, gm, _ = detect(area, g_rng, f_rng, MIN_BAND_PIXELS,
                                   MIN_FISH_PIXELS, cfg.track_in_bar)
