@@ -193,7 +193,7 @@ calibrate, which write it). Key fields:
 | Field | Meaning |
 |-------|---------|
 | `capture_frac` | Slice of the game window to capture, fractions `x/y/w/h` (0–1). Set it visually with **F7**. |
-| `capture_scale` | Downscale the slice before detection (`1.0` native, `0.5` = ¼ the pixels). Lower if CPU is high. |
+| `capture_scale` | Downscale the slice before detection (`1.0` native, `0.5` = ¼ the pixels; clamped to 0.1–1). Lower if CPU is high. |
 | `green` / `fish` | HSV `lower`/`upper` bounds for the zone and the marker (from calibration). |
 | `target_fps` | Frame rate **while fishing** (idle-polls at ~10 fps otherwise, so this barely affects average CPU). Higher = shorter mouse pulses = tighter tracking; `60` is a good default, `90`+ even tighter. |
 | `control_lead` | Seconds to **lead the fish** by its velocity. Raise if the fish slips ahead of the bar. |
