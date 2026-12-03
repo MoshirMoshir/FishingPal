@@ -200,6 +200,21 @@ class Config:
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(data, fh, indent=2)
 
+    def persist(self, path=None, colors: bool = False, local: bool = False) -> None:
+        """Save settings. With an explicit --config path, write one combined file;
+        otherwise split shared colors into calibration.json and local settings
+        into config.json."""
+        if path:
+            with open(path, "w", encoding="utf-8") as fh:
+                json.dump(self.to_dict(), fh, indent=2)
+            return
+        if colors:
+            self.save_calibration()
+        if local:
+            self.save()  # rewrites config.json without calibration keys
+        elif colors:
+            Config.strip_calibration_from_local()  # don't let stale colors shadow
+
     def save_calibration(self, path: str = CALIB_PATH) -> None:
         """Write the shared, committed calibration (colors + tracking flags)."""
         full = self.to_dict()

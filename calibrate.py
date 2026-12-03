@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import argparse
 import glob
-import json
 import os
 
 import cv2
@@ -30,21 +29,6 @@ from vision import annotate, color_mask, detect, find_band, find_marker_x, locat
 MIN_BAND_PIXELS = 150
 MIN_FISH_PIXELS = 12
 
-
-def _persist(cfg, path, colors=False, region=False):
-    """Save settings. With an explicit --config path, write one combined file;
-    otherwise split shared colors into calibration.json and local settings into
-    config.json."""
-    if path:
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(cfg.to_dict(), fh, indent=2)
-        return
-    if colors:
-        cfg.save_calibration()
-    if region:
-        cfg.save()  # rewrites config.json without calibration keys
-    elif colors:
-        Config.strip_calibration_from_local()  # don't let stale colors shadow
 
 CONTROLS = "FishingPal controls"
 PREVIEW = "FishingPal preview"
@@ -410,7 +394,7 @@ def _review_calibrate(cfg, image_paths, path):
     print(f"\naccepted={accepted}  corrected={corrected}  skipped={skipped}")
     print(f"green={cfg.green.lower}-{cfg.green.upper}  fish={cfg.fish.lower}-{cfg.fish.upper}")
     if green_s or fish_s:
-        _persist(cfg, path, colors=True)
+        cfg.persist(path, colors=True)
         print("Saved calibration.")
     else:
         print("Nothing sampled; config unchanged.")
@@ -464,7 +448,7 @@ def _sample_calibrate(cfg, image_paths, path) -> None:
         cv2.destroyWindow(f"preview: {p}")
 
     if save:
-        _persist(cfg, path, colors=True, region=True)
+        cfg.persist(path, colors=True, local=True)
         print("Saved calibration + region.")
     else:
         print("Quit without saving (press q skips save).")
@@ -517,7 +501,7 @@ def _auto_calibrate(cfg, frame, origin, path) -> None:
     r = region
     crop = frame[r["top"]:r["top"] + r["height"], r["left"]:r["left"] + r["width"]]
     _report_detection(crop, cfg)
-    _persist(cfg, path, colors=True, region=True)
+    cfg.persist(path, colors=True, local=True)
     print("Saved. Run `python autofish.py --debug` and sanity-check the readout.")
 
 
@@ -562,7 +546,7 @@ def main() -> None:
             lo, hi = (cfg.green.lower, cfg.green.upper) if name == "green" \
                 else (cfg.fish.lower, cfg.fish.upper)
             print(f"{name}: {value} -> HSV{hex_to_hsv(value)}  range {lo}-{hi}")
-        _persist(cfg, args.config, colors=True)
+        cfg.persist(args.config, colors=True)
         print("Saved colors to calibration.json.")
         return
 
@@ -577,7 +561,7 @@ def main() -> None:
         for p, status, center, fx in report:
             extra = f"  band={center:.0f} fish={fx:.0f}" if status == "OK" else ""
             print(f"  [{status:7}] {os.path.basename(p)}{extra}")
-        _persist(cfg, args.config, colors=True)
+        cfg.persist(args.config, colors=True)
         print("\nSaved learned colors to calibration.json. For PARTIAL/MISS samples, "
               "run `calibrate.py --review <those images>` to hand-fix them. (Colors "
               "only — your `region` is unchanged.)")
@@ -662,7 +646,7 @@ def main() -> None:
         if key == ord("s"):
             cfg.green.lower, cfg.green.upper = g_lo, g_hi
             cfg.fish.lower, cfg.fish.upper = f_lo, f_hi
-            _persist(cfg, args.config, colors=True, region=True)
+            cfg.persist(args.config, colors=True, local=True)
             print(f"Saved region={cfg.region} green={g_lo}-{g_hi} fish={f_lo}-{f_hi}")
 
     cv2.destroyAllWindows()

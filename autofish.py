@@ -175,7 +175,8 @@ def build_preview(bgr, green_mask, fish_mask, band, line_x, size=(240, 96)):
 
 
 def run(cfg: Config, debug: bool = False, overlay: bool = False,
-        overlay_pos: str = "top-right", live: bool = False) -> None:
+        overlay_pos: str = "top-right", live: bool = False,
+        config_path: Optional[str] = None, focus_title: Optional[str] = None) -> None:
     import keyboard  # lazy: needs OS hooks, only required for live run
 
     import cv2  # the optional downscale + the --live preview
@@ -206,7 +207,9 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
             print("[FishingPal] overlay couldn't start; continuing without it.")
             ov = None
 
-    state = {"armed": False, "quit": False, "move": False, "focus": cfg.focus_title or None}
+    # A --focus-window override lives only in this run; it isn't saved by F7.
+    state = {"armed": False, "quit": False, "move": False,
+             "focus": (cfg.focus_title if focus_title is None else focus_title) or None}
 
     def capture_region():
         """The slice of the focused window to capture (absolute screen coords)."""
@@ -390,7 +393,7 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
                             print(f"[FishingPal] capture area set to "
                                   f"{cfg.capture_frac} of the window")
                         move_rect = None
-                        cfg.save()
+                        cfg.persist(config_path, local=True)
                         if xy:
                             print(f"[FishingPal] overlay locked at {xy}")
                 refresh = 0.02 if state["move"] else 0.06
@@ -487,11 +490,10 @@ def main() -> None:
         return
 
     cfg = Config.load(args.config) if args.config else Config.load()
-    if args.focus_window is not None:
-        cfg.focus_title = args.focus_window
     try:
         run(cfg, debug=args.debug, overlay=not args.nogui,
-            overlay_pos=args.overlay_pos, live=args.live)
+            overlay_pos=args.overlay_pos, live=args.live,
+            config_path=args.config, focus_title=args.focus_window)
     except KeyboardInterrupt:
         pass
 
