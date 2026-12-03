@@ -444,6 +444,13 @@ def _self_test() -> None:
     ci.update(300, 250, 80, now=0.0)
     assert ci.update(360, 250, 80, now=0.05) == RELEASE
 
+    # Inverted, inside the hysteresis band: keep the last action, don't flicker.
+    cb = TrackingController(ControlParams(invert=True, adapt=False, kd=0, lead=0,
+                                          pos_smooth=1, vel_smooth=1))
+    cb.update(250, 250, 80, now=0.0)
+    band_acts = {cb.update(251, 250, 80, now=i * 0.016) for i in range(1, 9)}
+    assert len(band_acts) == 1, f"inverted control flickers in the dead band: {band_acts}"
+
     # Stability gate: a ballooned band width is rejected; normal jitter passes.
     assert band_trustworthy(100, 100, 1.6) is True
     assert band_trustworthy(130, 100, 1.6) is True   # within tolerance

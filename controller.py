@@ -105,14 +105,14 @@ class TrackingController:
         target = self._fish + lead * self._vf
         bar_pred = self._bar + p.kd * self._vb
         err = target - bar_pred
+        if p.invert:  # holding drives the bar the other way
+            err = -err
 
         desired = self._action  # keep last inside the hysteresis band (hover)
         if err > p.hysteresis_px:
             desired = HOLD
         elif err < -p.hysteresis_px:
             desired = RELEASE
-        if p.invert:
-            desired = RELEASE if desired == HOLD else HOLD
         self._action = desired
         return desired
 
