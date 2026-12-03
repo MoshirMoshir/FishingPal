@@ -18,7 +18,7 @@ fish is caught.
 
 ## Install
 
-Requires **Python 3.9+** on **Windows** (where Palworld runs). Use a **virtual
+Requires **Python 3.11+** on **Windows** (older versions sleep too coarsely to hold the fishing frame rate) (where Palworld runs). Use a **virtual
 environment** — it should avoid `Access is denied` errors and won't touch your system
 
 Download a release and unzip it, open the folder, right click and select "open in terminal" (or if you know how to open that directory in the terminal that works too)
