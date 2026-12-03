@@ -24,12 +24,12 @@ To run one test, run that module. To add one, add an `assert` to its `_self_test
 ## Conventions
 
 - Settings: `Config.load` layers code defaults < `calibration.json` (committed, colors only) < `config.json` (gitignored, per machine). Write through `Config.persist(path, colors=..., local=...)` so `--config <file>` is honored; don't call `save()` directly from new code.
-- A new setting goes in three places in `config.py`: the dataclass field, `from_dict`, and `to_dict`. Miss `from_dict` and it saves but never loads. Add it to the DETAILS.md settings table too.
+- A new setting is just a dataclass field in `config.py` (load/save walk the fields). Add it to the DETAILS.md settings table too.
 - Detection sizes are fractions of the captured frame, never pixel constants, so they hold at any resolution and `capture_scale`.
 
 ## Gotchas
 
-- The live bot detects with `MinigameTracker`/`detect_minigame` only. `calibrate.py` still previews with the older `detect`/`find_band`/`locate_bar`, so "OK" in calibration doesn't prove the bot will detect it.
+- `MinigameTracker` is the only detector. `calibrate.py` runs it through `_live_view` (crop by `capture_frac`, scale by `capture_scale`); keep it that way so calibration and the live bot can't disagree.
 - Jump rejection lives in `MinigameTracker` (it recovers after `track_grace`). Don't add a second one in the controller: it froze on a stale fish position before.
 - Working copies are CRLF (`core.autocrlf=true`). `sed -i` in Git Bash strips the CRs; use the Edit tool for source edits.
 - Pyright "cannot resolve cv2/numpy" errors only mean it isn't using `.venv`. They're not real failures.

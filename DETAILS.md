@@ -121,6 +121,11 @@ your game looks different and detection struggles. Work from **full-screen
 screenshots** taken during the minigame, ideally across **several scenes** (ocean,
 cave, day, night) so the colors span lighting changes.
 
+Every mode crops each screenshot with your `capture_frac` (the F7 box), downscales
+by `capture_scale`, and runs the live bot's own detector, so a pass here means
+the bot will see it too. That's why the screenshots must be the whole game
+window: take them in **borderless** mode, not windowed or across all monitors.
+
 **Fastest — from hex (`--hex`):**
 ```bash
 python calibrate.py --hex green=#74faa1 fish=#fdf289
@@ -131,9 +136,11 @@ Writes ranges centered on those colors, widened in saturation/value for lighting
 ```bash
 python calibrate.py --learn samples/
 ```
-Locates the bar in each frame (bootstrapping from current colors), samples vivid
-green/fish pixels, refines over a few passes, and prints a per-sample report. It's
-headless and resolution-independent (it finds the bar by shape).
+Detects the minigame in each frame (starting from the current colors), samples
+vivid green pixels from the bar and yellow from around the marker, refines over a
+few passes, and prints a per-sample OK/MISS report with the reason for each miss.
+It's headless. A miss like "no green blob" often means the bar sits outside your
+capture area: press F7 in-game first.
 
 **Review & fix (`--review`, best after `--learn`):**
 ```bash
@@ -152,9 +159,9 @@ screenshot up front, then step through previews and save.
 python calibrate.py --sample ocean.png cave.png night.png
 ```
 
-**Trackbars (`--image`):** drag a box around the bar in one screenshot, then tune
+**Trackbars (`--image`):** shows your capture area of one screenshot; tune the
 H/S/V sliders until the green box hugs the zone and the red line sits on the
-marker. `s` save, `r` reset, `q` quit.
+marker. `s` save colors, `r` reset, `q` quit.
 ```bash
 python calibrate.py --image shot.png
 ```
@@ -169,8 +176,8 @@ python calibrate.py --image shot.png
 ## Where settings live
 
 Two files:
-- **`calibration.json`** — the trained colors (green/fish) plus a couple of
-  calibrate flags. **Committed to the repo** because it's resolution-independent
+- **`calibration.json`** — the trained colors (green/fish).
+  **Committed to the repo** because it's resolution-independent
   and shared, so a fresh clone usually needs no color calibration.
 - **`config.json`** — your machine's capture box, control tuning, and hotkeys.
   Gitignored (per-machine). Written by the bot (F7) and the calibrate tools.
