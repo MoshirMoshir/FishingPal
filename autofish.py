@@ -255,8 +255,13 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
         state["armed"] = not state["armed"]
         if state["armed"]:
             if state["focus"] is None:  # remember the window we armed from
-                state["focus"] = active_window_title()
-                print(f"[FishingPal] focus window set to {state['focus']!r}  (F5 to change)")
+                title = active_window_title()
+                if title:
+                    state["focus"] = title
+                    print(f"[FishingPal] focus window set to {title!r}  (F5 to change)")
+                else:  # a blank title would match every window
+                    print("[FishingPal] couldn't read this window's title; "
+                          "press F5 in Palworld to set it")
         else:
             mouse.release()
         print(f"[FishingPal] {'ARMED' if state['armed'] else 'DISARMED'}")
@@ -305,7 +310,10 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
             band = fish_x = action = None
             gmask = fmask = frame = None  # kept for the --live preview
             minigame_active = False
-            focused = is_focused(state["focus"] or "")  # computed always (overlay)
+            # Computed always (overlay). Armed with no focus window -> stay paused
+            # rather than act on whatever window is in front.
+            focused = (is_focused(state["focus"]) if state["focus"]
+                       else not state["armed"])
 
             if state["armed"]:
                 if focused != prev_focused:
@@ -358,8 +366,7 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
             prev_focused = focused
 
             dots = "." * (int(now * 2) % 3 + 1)  # cheap looping . / .. / ...
-            status = ("Press F5 to set window"
-                      if state["focus"] is None and not state["armed"]
+            status = ("Press F5 to set window" if state["focus"] is None
                       else "idle" if not state["armed"]
                       else "paused" if not focused
                       else "FISHING" + dots if minigame_active
@@ -424,7 +431,8 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
                 refresh = 0.02 if state["move"] else 0.06
                 if now - last_ov > refresh:
                     last_ov = now
-                    ov.set_visible(state["move"] or focused)  # hide when tabbed away
+                    # Hide when tabbed away, but keep the "Press F5" hint visible.
+                    ov.set_visible(state["move"] or focused or state["focus"] is None)
                     ov.set_armed(state["armed"])
                     ov.set_status(status)
                     if live and frame is not None and now - last_prev > 0.12:
@@ -516,7 +524,7 @@ def main() -> None:
                         help="overlay corner/edge (default top-right); or drag it with F7")
     parser.add_argument("--focus-window", metavar="TITLE", default=None,
                         help="only act while a window whose title contains TITLE is "
-                             "focused (e.g. 'Pal'); off by default")
+                             "focused (e.g. 'Pal'); default: the window you arm from")
     parser.add_argument("--self-test", action="store_true", help="test logic and exit")
     args = parser.parse_args()
 

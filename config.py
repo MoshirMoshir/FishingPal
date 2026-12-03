@@ -108,8 +108,8 @@ class Config:
     require_marker: bool = True
 
     # Only act while a window whose title contains this is focused (so the bot
-    # pauses when you tab away). Empty string (default) disables the check —
-    # enable it with --focus-window once you've confirmed the title in --debug.
+    # pauses when you tab away). Empty (default) = the window you arm from; F5
+    # sets it to the window in front.
     focus_title: str = ""
 
     # --- Hotkeys --------------------------------------------------------
