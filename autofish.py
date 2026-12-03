@@ -234,8 +234,8 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
                 else:  # a blank title would match every window
                     print("[FishingPal] couldn't read this window's title; "
                           "press F5 in Palworld to set it")
-        else:
-            mouse.release()
+        # Disarm: the main loop releases the mouse (it owns it; releasing here
+        # raced with a press already in flight).
         print(f"[FishingPal] {'ARMED' if state['armed'] else 'DISARMED'}")
 
     def set_focus():
@@ -285,15 +285,19 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
     try:
         while not state["quit"]:
             now = time.perf_counter()
+            # Read once per frame, so a press and its frame's pacing agree: after a
+            # disarm mid-frame, this frame still sleeps the short period and the
+            # next one releases.
+            armed = state["armed"]
             band = fish_x = action = None
             gmask = fmask = frame = None  # kept for the --live preview
             minigame_active = False
             # Computed always (overlay). Armed with no focus window -> stay paused
             # rather than act on whatever window is in front.
             focused = (is_focused(state["focus"]) if state["focus"]
-                       else not state["armed"])
+                       else not armed)
 
-            if state["armed"]:
+            if armed:
                 if focused != prev_focused:
                     print(f"[FishingPal] {'RESUMED' if focused else 'PAUSED'} "
                           f"(foreground: {active_window_title()!r})")
@@ -345,7 +349,7 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
 
             dots = "." * (int(now * 2) % 3 + 1)  # cheap looping . / .. / ...
             status = ("Press F5 to set window" if state["focus"] is None
-                      else "idle" if not state["armed"]
+                      else "idle" if not armed
                       else "paused" if not focused
                       else "FISHING" + dots if minigame_active
                       else "waiting for minigame")
@@ -411,7 +415,7 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
                     last_ov = now
                     # Hide when tabbed away, but keep the "Press F5" hint visible.
                     ov.set_visible(state["move"] or focused or state["focus"] is None)
-                    ov.set_armed(state["armed"])
+                    ov.set_armed(armed)
                     ov.set_status(status)
                     if live and frame is not None and now - last_prev > 0.12:
                         last_prev = now
@@ -420,7 +424,7 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
 
             # Full rate while a catch is engaged (control, incl. brief coasts) or
             # while dragging the F7 capture box (smooth); slow idle poll otherwise.
-            active = (state["armed"] and focused
+            active = (armed and focused
                       and (minigame_active or prev_engaged)) or state["move"]
             period = fast_dt if active else idle_dt
             dt = time.perf_counter() - now
