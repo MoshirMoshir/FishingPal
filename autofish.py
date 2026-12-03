@@ -84,42 +84,21 @@ def control_params(cfg: Config) -> ControlParams:
 
 
 # --------------------------------------------------------------------------- #
-# Mouse input backend. Games read raw input, so on Windows we prefer
-# pydirectinput (SendInput + scan codes). pynput is a cross-platform fallback.
+# Mouse input. Games read raw input, so we use pydirectinput (SendInput + scan
+# codes), which Palworld registers.
 # --------------------------------------------------------------------------- #
 class MouseButton:
     def __init__(self):
-        self._down = False
-        self._backend, self.name = self._make_backend()
-
-    @staticmethod
-    def _make_backend():
         try:
             import pydirectinput
-
-            pydirectinput.PAUSE = 0.0
-            pydirectinput.FAILSAFE = False
-            return pydirectinput, "pydirectinput"
-        except Exception:
-            pass
-        try:
-            from pynput.mouse import Button, Controller
-
-            ctrl = Controller()
-
-            class _Pynput:
-                def mouseDown(self_inner):
-                    ctrl.press(Button.left)
-
-                def mouseUp(self_inner):
-                    ctrl.release(Button.left)
-
-            return _Pynput(), "pynput"
-        except Exception as exc:  # pragma: no cover - environment dependent
-            raise RuntimeError(
-                "No mouse backend available. Install 'pydirectinput' (Windows) "
-                "or 'pynput'."
-            ) from exc
+        except ImportError as exc:
+            raise RuntimeError("pydirectinput is missing: run "
+                               "`.venv\\Scripts\\python.exe -m pip install -r "
+                               "requirements.txt`") from exc
+        pydirectinput.PAUSE = 0.0
+        pydirectinput.FAILSAFE = False
+        self._backend, self.name = pydirectinput, "pydirectinput"
+        self._down = False
 
     def press(self):
         if not self._down:
@@ -130,13 +109,6 @@ class MouseButton:
         if self._down:
             self._backend.mouseUp()
             self._down = False
-
-    def toggle(self):
-        self.release() if self._down else self.press()
-
-    @property
-    def is_down(self) -> bool:
-        return self._down
 
 
 # --------------------------------------------------------------------------- #
