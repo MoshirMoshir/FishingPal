@@ -28,6 +28,7 @@ from collections import deque
 from config import Config
 from controller import HOLD, RELEASE, ControlParams, TrackingController
 from overlay import POSITIONS as OVERLAY_POSITIONS
+from overlay import PREVIEW_H, PREVIEW_W
 
 # Frame rate to poll at while waiting/idle (vs cfg.target_fps while fishing). Most
 # armed time is waiting, so a slower idle poll cuts CPU with no real downside.
@@ -141,7 +142,7 @@ def _short_title(s, n=12):
     return (s[: n - 1] + "…") if len(s) > n else s
 
 
-def build_preview(bgr, green_mask, fish_mask, band, line_x, size=(240, 96)):
+def build_preview(bgr, green_mask, fish_mask, band, line_x, size=(PREVIEW_W, PREVIEW_H)):
     """Encode 'what detection sees' as a base64 PNG for the --live overlay pane.
 
     Dim grayscale capture for context, GREEN where the zone color matched, WHITE

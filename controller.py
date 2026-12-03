@@ -61,13 +61,6 @@ class TrackingController:
     def last_action(self) -> str:
         return self._action
 
-    @property
-    def debug(self) -> dict:
-        return {
-            "vf": self._vf, "vb": self._vb,
-            "fish_speed": self._fish_speed, "bar_speed": self._bar_speed,
-        }
-
     def update(self, fish_x: float, bar_center: float, bar_width: float, now: float) -> str:
         """Return HOLD or RELEASE for the current frame."""
         p = self.p
