@@ -126,6 +126,8 @@ class Config:
             elif isinstance(default, (bool, int, float, str)):
                 value = type(default)(value)
             setattr(cfg, f.name, value)
+        # 0 or negative crashes cv2.resize on the first frame; > 1 only wastes CPU.
+        cfg.capture_scale = min(1.0, max(0.1, cfg.capture_scale))
         return cfg
 
     def to_dict(self) -> dict:

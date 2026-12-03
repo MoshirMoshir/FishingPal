@@ -486,6 +486,8 @@ def _self_test() -> None:
     assert Config.from_dict(tuned.to_dict()) == tuned, "config round trip lost a field"
     part = Config.from_dict({"capture_frac": {"x": 0.5}, "target_fps": "75"})
     assert part.capture_frac["w"] == Config().capture_frac["w"] and part.target_fps == 75
+    assert Config.from_dict({"capture_scale": 0}).capture_scale == 0.1
+    assert Config.from_dict({"capture_scale": 3}).capture_scale == 1.0
 
     eng = Engagement(Config(engage_frames=2, disengage_frames=3))
     assert eng.update(True) is False  # 1 hit, not yet
