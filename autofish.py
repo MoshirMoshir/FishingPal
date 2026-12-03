@@ -41,6 +41,36 @@ def band_trustworthy(width: float, median: float, ratio: float) -> bool:
     return median / ratio <= width <= median * ratio
 
 
+class WidthGate:
+    """Leak check on the green band's width across frames.
+
+    Only trusted widths feed the median, so a lasting leak can't become the new
+    normal. If every frame is rejected for `relearn` frames in a row, the width
+    really changed (or the baseline was a leak): forget it and re-learn.
+    """
+
+    def __init__(self, ratio: float, history: int = 20, relearn: int = 40):
+        self.ratio = ratio
+        self.relearn = relearn
+        self.widths = deque(maxlen=history)
+        self._rejects = 0
+
+    def reset(self) -> None:
+        self.widths.clear()
+        self._rejects = 0
+
+    def check(self, width: float) -> bool:
+        median = statistics.median(self.widths) if self.widths else width
+        if band_trustworthy(width, median, self.ratio):
+            self.widths.append(width)
+            self._rejects = 0
+            return True
+        self._rejects += 1
+        if self._rejects >= self.relearn:
+            self.reset()
+        return False
+
+
 def control_params(cfg: Config) -> ControlParams:
     return ControlParams(
         kd=cfg.control_kd,
@@ -267,7 +297,7 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
     prev_engaged = prev_focused = False
     move_applied = False
     move_rect = None  # game-window rect captured when F7 move mode began
-    widths = deque(maxlen=20)  # recent band widths, for the stability gate
+    width_gate = WidthGate(cfg.band_stability_ratio)  # band-width leak check
 
     try:
         while not state["quit"]:
@@ -297,12 +327,7 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
                         print("[FishingPal] minigame ended")
                     prev_engaged = engaged
 
-                    stable = True
-                    if minigame_active:
-                        median_w = statistics.median(widths) if widths else band.width
-                        stable = band_trustworthy(band.width, median_w,
-                                                  cfg.band_stability_ratio)
-                        widths.append(band.width)
+                    stable = width_gate.check(band.width) if minigame_active else True
 
                     if engaged:
                         if minigame_active and stable:
@@ -316,19 +341,19 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
                         mouse.release()
                         controller.reset()
                         dropout = 0
-                        widths.clear()
+                        width_gate.reset()
                 else:  # tabbed away
                     mouse.release()
                     controller.reset()
                     tracker.reset()
                     dropout = 0
-                    widths.clear()
+                    width_gate.reset()
             else:
                 mouse.release()
                 controller.reset()
                 tracker.reset()
                 dropout = 0
-                widths.clear()
+                width_gate.reset()
                 prev_engaged = False
             prev_focused = focused
 
@@ -459,6 +484,16 @@ def _self_test() -> None:
     assert band_trustworthy(130, 100, 1.6) is True   # within tolerance
     assert band_trustworthy(180, 100, 1.6) is False  # leak: 1.8x median
     assert band_trustworthy(180, 100, 1.0) is True   # disabled
+
+    # A lasting leak must not become the trusted width (rejected widths don't
+    # feed the median), the real width is accepted again at once, and a width
+    # that stays rejected for `relearn` frames is re-learned.
+    gate = WidthGate(1.6, relearn=40)
+    assert all(gate.check(100) for _ in range(20))
+    assert not any(gate.check(200) for _ in range(30)), "lasting leak became trusted"
+    assert gate.check(100), "real width rejected after a leak"
+    first_ok = next(i for i in range(1, 60) if gate.check(200))
+    assert first_ok == 41, f"changed width should be re-learned after 40 rejects: {first_ok}"
 
     eng = Engagement(Config(engage_frames=2, disengage_frames=3))
     assert eng.update(True) is False  # 1 hit, not yet
