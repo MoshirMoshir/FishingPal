@@ -454,57 +454,6 @@ def _sample_calibrate(cfg, image_paths, path) -> None:
         print("Quit without saving (press q skips save).")
 
 
-def _auto_region_from_green(frame, green_range, pad: int = 14):
-    """Locate a box around the green bar by scanning the whole frame.
-
-    The green safe zone is only part of the track the fish roams, so the box is
-    padded generously sideways (by the band's own width) to keep the marker in
-    frame even when it drifts outside the green.
-    """
-    mask = color_mask(frame, *green_range)
-    band = find_band(mask, min_pixels=200, min_col=max(3, frame.shape[0] // 120))
-    if band is None:
-        return None
-    rows = np.flatnonzero(mask[:, band.left:band.right + 1].sum(axis=1) > 0)
-    if rows.size == 0:
-        return None
-    top, bot = int(rows.min()), int(rows.max())
-    pad_x = max(pad, band.width)
-    left = max(0, band.left - pad_x)
-    right = min(frame.shape[1] - 1, band.right + pad_x)
-    top = max(0, top - pad)
-    bot = min(frame.shape[0] - 1, bot + pad)
-    return {"left": left, "top": top, "width": right - left, "height": bot - top}
-
-
-def _report_detection(crop, cfg) -> None:
-    band = find_band(color_mask(crop, *cfg.green.as_tuples()), MIN_BAND_PIXELS)
-    fish_x = find_marker_x(color_mask(crop, *cfg.fish.as_tuples()), MIN_FISH_PIXELS)
-    print("  green band:", "center=%.0f width=%d px=%d" % (band.center, band.width, band.pixels)
-          if band else "NOT FOUND (tune 'green' in config.json)")
-    print("  fish marker:", "x=%.0f" % fish_x if fish_x is not None
-          else "NOT FOUND (tune 'fish' in config.json)")
-
-
-def _auto_calibrate(cfg, frame, origin, path) -> None:
-    """No-window calibration: find the bar and save config.json."""
-    region = _auto_region_from_green(frame, cfg.green.as_tuples())
-    if region is None:
-        raise SystemExit(
-            "Auto-calibration could not find a green bar in the frame.\n"
-            "Make sure the screenshot shows the fishing minigame, or adjust the\n"
-            "'green' HSV range in config.json and retry."
-        )
-    cfg.region = {"left": region["left"] + origin[0], "top": region["top"] + origin[1],
-                  "width": region["width"], "height": region["height"]}
-    print(f"Detected region: {cfg.region}")
-    r = region
-    crop = frame[r["top"]:r["top"] + r["height"], r["left"]:r["left"] + r["width"]]
-    _report_detection(crop, cfg)
-    cfg.persist(path, colors=True, local=True)
-    print("Saved. Run `python autofish.py --debug` and sanity-check the readout.")
-
-
 def main() -> None:
     ap = argparse.ArgumentParser(description="Calibrate FishingPal")
     ap.add_argument("--image", help="full-screen screenshot to calibrate from")
@@ -520,8 +469,6 @@ def main() -> None:
     ap.add_argument("--hex", nargs="+", metavar="NAME=HEX", dest="hexes",
                     help="set colors directly, e.g. --hex green=#74faa1 fish=#fdf289")
     ap.add_argument("--config", default=None, help="config path (default config.json)")
-    ap.add_argument("--auto", action="store_true",
-                    help="no-window mode: auto-find the bar and save config.json")
     args = ap.parse_args()
 
     cfg = Config.load(args.config) if args.config else Config.load()
@@ -581,15 +528,9 @@ def main() -> None:
     if frame is None:
         raise SystemExit(f"could not read image: {args.image}")
 
-    # Headless OpenCV (or --auto): skip the interactive windows entirely.
-    if args.auto or not _gui_available():
-        if not args.auto:
-            print("This OpenCV build has no GUI support (opencv-python-headless).\n"
-                  "Running auto-calibration. For the interactive tuner instead, run:\n"
-                  "  pip uninstall -y opencv-python-headless opencv-python\n"
-                  "  pip install opencv-python\n")
-        _auto_calibrate(cfg, frame, origin, args.config)
-        return
+    if not _gui_available():
+        raise SystemExit("--image needs the GUI build of OpenCV (pip install "
+                         "opencv-python in a venv). Without it, use --learn or --hex.")
 
     # 1) Pick the region bracketing the horizontal fishing bar (scaled to fit,
     #    so a multi-monitor virtual desktop is selectable).

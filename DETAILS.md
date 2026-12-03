@@ -159,14 +159,8 @@ marker. `s` save, `r` reset, `q` quit.
 python calibrate.py --image shot.png
 ```
 
-**Headless (`--auto`):** for the GUI-less OpenCV build — auto-finds the bar and
-saves the colors without any windows.
-```bash
-python calibrate.py --image shot.png --auto
-```
-
 > **Headless OpenCV?** If `pip` installed `opencv-python-headless`, the
-> interactive modes won't open windows — use `--hex`, `--learn`, or `--auto`, or
+> interactive modes won't open windows — use `--hex` or `--learn`, or
 > install `opencv-python` in your venv. The bot itself runs fine either way.
 >
 > **HSV tip:** hue is 0–179 in OpenCV. Green ≈ 38–85, yellow ≈ 20–37. Widen the
