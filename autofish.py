@@ -48,7 +48,6 @@ def control_params(cfg: Config) -> ControlParams:
         hysteresis_px=cfg.hysteresis_px,
         pos_smooth=cfg.pos_smooth,
         vel_smooth=cfg.vel_smooth,
-        max_jump_px=cfg.max_jump_px,
         invert=cfg.invert_control,
         adapt=cfg.adapt,
     )
@@ -431,6 +430,14 @@ def _self_test() -> None:
         fx += 4  # fish drifting right, bar pinned at 250
         act = c.update(fx, 250, 80, now=t)
     assert act == HOLD, f"expected HOLD chasing a right-moving fish, got {act}"
+
+    # After a hitch the fish can reappear far away (> half the bar width); the
+    # controller must follow it, not stay locked on the old position.
+    cj = TrackingController(control_params(Config()))
+    cj.update(250, 250, 80, now=0.0)
+    for i in range(1, 30):
+        cj.update(330, 250, 80, now=0.15 + i * 0.016)
+    assert cj._fish > 320, f"controller stuck on a stale fish position: {cj._fish}"
 
     # Inverting flips the command for the same situation.
     ci = TrackingController(control_params(Config(invert_control=True)))

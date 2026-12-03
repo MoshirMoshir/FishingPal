@@ -35,8 +35,6 @@ class ControlParams:
     # Exponential smoothing factors (0..1, higher = more responsive / less smooth).
     pos_smooth: float = 0.6
     vel_smooth: float = 0.35
-    # Reject single-frame position jumps larger than this (px). 0 = auto from width.
-    max_jump_px: float = 0.0
     # Flip if holding drives the bar the opposite way to what's assumed.
     invert: bool = False
     # Self-calibrate look-ahead to the measured bar/fish speeds.
@@ -82,11 +80,8 @@ class TrackingController:
             return self._action
         self._t = now
 
-        # Reject teleport-level jumps in the fish reading (detection noise).
-        max_jump = p.max_jump_px if p.max_jump_px > 0 else 0.6 * max(bar_width, 1.0)
-        if abs(fish_x - self._fish) > max_jump:
-            fish_x = self._fish
-
+        # Detection noise (single-frame jumps) is rejected upstream by
+        # MinigameTracker, which also re-acquires after its grace window.
         # Smooth positions, then derive smoothed velocities.
         prev_fish, prev_bar = self._fish, self._bar
         self._fish = p.pos_smooth * fish_x + (1 - p.pos_smooth) * self._fish

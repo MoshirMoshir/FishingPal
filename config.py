@@ -68,8 +68,6 @@ class Config:
     # Position / velocity smoothing (0..1, higher = more responsive, less smooth).
     pos_smooth: float = 0.6
     vel_smooth: float = 0.35
-    # Reject single-frame fish jumps larger than this (px). 0 = auto from width.
-    max_jump_px: float = 0.0
     # Self-calibrate the look-ahead to the measured bar/fish speeds while fishing.
     adapt: bool = True
     # Keep applying the last action through this many dropped-detection frames.
@@ -135,7 +133,6 @@ class Config:
             hysteresis_px=float(data.get("hysteresis_px", defaults.hysteresis_px)),
             pos_smooth=float(data.get("pos_smooth", defaults.pos_smooth)),
             vel_smooth=float(data.get("vel_smooth", defaults.vel_smooth)),
-            max_jump_px=float(data.get("max_jump_px", defaults.max_jump_px)),
             adapt=bool(data.get("adapt", defaults.adapt)),
             dropout_grace=int(data.get("dropout_grace", defaults.dropout_grace)),
             band_stability_ratio=float(
@@ -165,7 +162,6 @@ class Config:
             "hysteresis_px": self.hysteresis_px,
             "pos_smooth": self.pos_smooth,
             "vel_smooth": self.vel_smooth,
-            "max_jump_px": self.max_jump_px,
             "adapt": self.adapt,
             "dropout_grace": self.dropout_grace,
             "band_stability_ratio": self.band_stability_ratio,

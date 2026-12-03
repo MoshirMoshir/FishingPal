@@ -10,7 +10,6 @@
   "hysteresis_px": 3.0,
   "pos_smooth": 0.6,
   "vel_smooth": 0.35,
-  "max_jump_px": 0.0,
   "adapt": true,
   "dropout_grace": 6,
   "band_stability_ratio": 1.6,
