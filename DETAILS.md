@@ -201,7 +201,6 @@ calibrate, which write it). Key fields:
 | `auto_detect` | Only act while the minigame is detected (leave `true`). |
 | `focus_title` | Pin a focus window by title (empty = capture on arm; F5 to change). |
 | `region` | Fallback screen rectangle, used only if the window rect can't be read. |
-| `track_in_bar` / `require_marker` | Affect the **calibrate** preview/learn only, not the live bot. |
 | `arm_hotkey` / `quit_hotkey` | Global hotkeys (default `f6` / `f8`). |
 
 **If the fish still escapes:** confirm `--debug` shows steady `band`/`line` and

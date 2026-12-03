@@ -4,7 +4,7 @@ Settings live in two files so calibration can be shared while the rest stays
 local:
 
 * ``calibration.json`` — the trained, resolution-independent detection data
-  (colors + tracking flags). Committed to the repo so users inherit it and
+  (the green/fish colors). Committed to the repo so users inherit it and
   usually don't need to recalibrate.
 * ``config.json`` — everything else (the screen ``region``, control tuning,
   hotkeys). Per-machine, so it's gitignored.
@@ -24,7 +24,7 @@ CALIB_PATH = os.path.join(_DIR, "calibration.json")
 
 # Fields stored in the shared, committed calibration.json (the rest go to
 # config.json). These are resolution-independent, so they travel between users.
-CALIB_FIELDS = ("green", "fish", "track_in_bar", "require_marker")
+CALIB_FIELDS = ("green", "fish")
 
 
 @dataclass
@@ -75,10 +75,6 @@ class Config:
     # Reject a frame whose green band suddenly balloons past this ratio of the
     # recent median width (a background-leak signature). <= 1.0 disables.
     band_stability_ratio: float = 1.6
-    # Track the marker LINE inside the bar (restrict the search to the bar's
-    # rows) rather than the fish icon hovering above it. Set False to track the
-    # largest yellow blob anywhere in the region instead.
-    track_in_bar: bool = True
     # Capture area as a fraction of the focused game window (x, y, w, h in 0..1).
     # Default brackets where Palworld's fishing bar appears (upper-middle, a bit
     # wider than the safe zone so the marker stays in frame). Fine-tune with F7.
@@ -102,10 +98,6 @@ class Config:
     # Frames of agreement before engaging / disengaging (debounce).
     engage_frames: int = 2
     disengage_frames: int = 6
-
-    # When sampling/learning colors, require the fish marker near a green band to
-    # accept it as the fishing bar (rejects other green HUD).
-    require_marker: bool = True
 
     # Only act while a window whose title contains this is focused (so the bot
     # pauses when you tab away). Empty (default) = the window you arm from; F5

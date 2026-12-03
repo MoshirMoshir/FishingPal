@@ -1,7 +1,9 @@
 """Calibration for FishingPal.
 
-Work from *full-screen screenshots* taken at your native resolution while the
-fishing minigame is on screen (so a region maps 1:1 to live capture). Main modes:
+Work from *full-screen screenshots* of the game (borderless, native resolution)
+taken while the fishing minigame is on screen. Every mode crops them with your
+``capture_frac``, downscales by ``capture_scale`` and runs the live bot's own
+detector, so what passes here is what the bot will see. Main modes:
 
     python calibrate.py --review shots/      # confirm/hand-fix detection (best)
     python calibrate.py --learn shots/       # auto-learn colors, no clicking
@@ -21,13 +23,7 @@ import cv2
 import numpy as np
 
 from config import Config
-from vision import annotate, color_mask, detect, find_band, find_marker_x, locate_bar
-
-# Pixel-count thresholds for the calibrate-time preview/locate helpers only. The
-# live bot's detector is geometric (no pixel counts), so these don't belong in the
-# shared config — they live here, next to the only code that uses them.
-MIN_BAND_PIXELS = 150
-MIN_FISH_PIXELS = 12
+from vision import MinigameTracker, annotate
 
 
 CONTROLS = "FishingPal controls"
@@ -133,28 +129,44 @@ def _hue_gate(hsv_px, h_lo, h_hi, s_min=60, v_min=45):
     return hsv_px[keep]
 
 
-def _sample_located(img, green_rng, fish_rng, cfg, require_marker):
-    """Locate the bar in a full frame and return vivid green/fish HSV samples.
+def _live_view(img, cfg, green_rng, fish_rng):
+    """Detect exactly as the live bot does on a full screenshot of the game:
+    crop with ``capture_frac``, downscale by ``capture_scale``, run a fresh
+    ``MinigameTracker``. Returns (crop, band, marker_x, green_mask, yellow_mask,
+    reason) where ``reason`` says why nothing matched ("ok" when it did)."""
+    h_img, w_img = img.shape[:2]
+    cf = cfg.capture_frac
+    x, y = int(cf["x"] * w_img), int(cf["y"] * h_img)
+    crop = img[y:y + max(2, int(cf["h"] * h_img)), x:x + max(2, int(cf["w"] * w_img))]
+    if cfg.capture_scale < 1.0:
+        crop = cv2.resize(crop, None, fx=cfg.capture_scale, fy=cfg.capture_scale,
+                          interpolation=cv2.INTER_AREA)
+    tracker = MinigameTracker(green_rng, fish_rng)
+    band, mx, gm, ym = tracker.update(crop)
+    return crop, band, mx, gm, ym, tracker.debug_info.get("reason", "-")
 
-    Samples by *broad hue family + vividness* inside the located bar region (not
-    by the seed range itself), so the learned range can widen to scenes the seed
-    didn't quite cover, without chasing the background. Returns (green, fish) HSV
-    pixel arrays (either may be None), or None if the bar wasn't found.
+
+def _bar_samples(crop, band, marker_x):
+    """Vivid HSV samples of the detected minigame: green from the bar's own box,
+    yellow from a strip around the marker (the line plus the fish icon above).
+
+    Sampled by *broad hue family + vividness*, not by the current range, so the
+    learned range can widen to scenes the seed didn't quite cover, without
+    chasing the background. Returns (green, yellow); either may be None.
     """
-    loc = locate_bar(img, green_rng, fish_rng, require_marker=require_marker,
-                     min_fish_pixels=MIN_FISH_PIXELS)
-    if loc is None:
-        return None
-    crop = img[loc["top"]:loc["top"] + loc["height"], loc["left"]:loc["left"] + loc["width"]]
-    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV).reshape(-1, 3)
-    g = _hue_gate(hsv, 38, 98)   # green / teal family
-    f = _hue_gate(hsv, 8, 37)    # yellow / orange family
+    hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+    bar_h = band.bottom - band.top + 1
+    g = _hue_gate(hsv[band.top:band.bottom + 1, band.left:band.right + 1].reshape(-1, 3),
+                  38, 98)                              # green / teal family
+    x0, x1 = max(0, int(marker_x) - bar_h), int(marker_x) + bar_h + 1
+    y0 = max(0, band.top - 3 * bar_h)
+    f = _hue_gate(hsv[y0:band.bottom + 1, x0:x1].reshape(-1, 3), 8, 37)  # yellow family
     return (g if len(g) else None), (f if len(f) else None)
 
 
-def _learn_from_images(cfg, paths, require_marker, rounds=3):
-    """Learn green/fish HSV ranges from many sample frames (locate -> sample ->
-    refine, repeated). Returns a per-image PASS/PARTIAL/MISS report."""
+def _learn_from_images(cfg, paths, rounds=3):
+    """Learn green/fish HSV ranges from many sample frames (detect -> sample ->
+    refine, repeated). Returns a per-image OK/MISS report."""
     imgs = [(p, cv2.imread(p)) for p in paths]
     imgs = [(p, i) for p, i in imgs if i is not None]
     if not imgs:
@@ -164,15 +176,16 @@ def _learn_from_images(cfg, paths, require_marker, rounds=3):
     for rnd in range(rounds):
         greens, fishes, found = [], [], 0
         for _, img in imgs:
-            res = _sample_located(img, g_rng, f_rng, cfg, require_marker)
-            if res is None:
+            crop, band, mx, *_ = _live_view(img, cfg, g_rng, f_rng)
+            if mx is None:
                 continue
             found += 1
-            if res[0] is not None:
-                greens.append(res[0])
-            if res[1] is not None:
-                fishes.append(res[1])
-        print(f"  round {rnd + 1}: located bar in {found}/{len(imgs)} samples")
+            g, f = _bar_samples(crop, band, mx)
+            if g is not None:
+                greens.append(g)
+            if f is not None:
+                fishes.append(f)
+        print(f"  round {rnd + 1}: detected the minigame in {found}/{len(imgs)} samples")
         if not greens or not fishes:
             break
         g_rng, f_rng = _range_from(greens), _range_from(fishes, tol=LINE_TOL)
@@ -182,16 +195,11 @@ def _learn_from_images(cfg, paths, require_marker, rounds=3):
 
     report = []
     for p, img in imgs:
-        loc = locate_bar(img, g_rng, f_rng, require_marker=require_marker,
-                         min_fish_pixels=MIN_FISH_PIXELS)
-        if loc is None:
-            report.append((p, "MISS", None, None))
-            continue
-        crop = img[loc["top"]:loc["top"] + loc["height"], loc["left"]:loc["left"] + loc["width"]]
-        band, fx, _, _ = detect(crop, cfg.green.as_tuples(), cfg.fish.as_tuples(),
-                                MIN_BAND_PIXELS, MIN_FISH_PIXELS, cfg.track_in_bar)
-        status = "OK" if (band is not None and fx is not None) else "PARTIAL"
-        report.append((p, status, band.center if band else None, fx))
+        _, band, mx, _, _, reason = _live_view(img, cfg, g_rng, f_rng)
+        if mx is None:
+            report.append((p, "MISS", reason, None, None))
+        else:
+            report.append((p, "OK", reason, band.center, mx))
     return report
 
 
@@ -228,14 +236,14 @@ def _detection_view(crop, band, fish_x, gm, fm, title, question):
         cv2.putText(big, "GREEN ZONE (you control)", (max(2, int(band.left * s)), 16),
                     _FONT, 0.5, (0, 255, 0), 1, cv2.LINE_AA)
     if fish_x is not None:
-        cv2.putText(big, "LINE (target, in bar)", (max(2, int(fish_x * s) + 4), 34),
+        cv2.putText(big, "MARKER (target)", (max(2, int(fish_x * s) + 4), 34),
                     _FONT, 0.5, (40, 40, 255), 1, cv2.LINE_AA)
     maskbig, _ = _scaled(cv2.cvtColor(cv2.bitwise_or(gm, fm), cv2.COLOR_GRAY2BGR))
     w = max(big.shape[1], maskbig.shape[1])
     head = _panel(w, [
         (title, (230, 230, 230)),
-        (f"green zone: {'FOUND' if band is not None else 'NOT FOUND'}     "
-         f"line: {'FOUND' if fish_x is not None else 'NOT FOUND'}", (150, 230, 150)),
+        (f"minigame: {'FOUND' if fish_x is not None else 'NOT FOUND'}"
+         f"   (what the live bot sees in your capture area)", (150, 230, 150)),
         ("TOP = screenshot + what it found      BOTTOM = matched pixels (white)",
          (160, 160, 160)),
         (question, (0, 255, 255)),
@@ -308,11 +316,9 @@ def _correct_image(img, green_s, fish_s, cfg, tag):
         fish_samples = fish_s + ([lpix] if lpix is not None else [])  # line box skippable
         f_rng = _range_from(fish_samples, tol=LINE_TOL) if fish_samples \
             else (cfg.fish.lower, cfg.fish.upper)
-        band, fxc, gm, _ = detect(area, g_rng, f_rng, MIN_BAND_PIXELS,
-                                  MIN_FISH_PIXELS, cfg.track_in_bar)
-        fm_show = color_mask(area, *f_rng)  # full marker mask, for color feedback
-        key = _show(_detection_view(area, band, fxc, gm, fm_show,
-                                    f"{tag}: AFTER your fix",
+        crop, band, fxc, gm, ym, reason = _live_view(img, cfg, g_rng, f_rng)
+        key = _show(_detection_view(crop, band, fxc, gm, ym,
+                                    f"{tag}: AFTER your fix ({reason})",
                                     "Did this fix it?   Y = keep   R = redo   S = skip"))
         if key in (ord("y"), 13, 32):
             green_s.append(gpix)
@@ -343,19 +349,10 @@ def _review_calibrate(cfg, image_paths, path):
           "Each fix sharpens the rest.")
     for idx, (p, img) in enumerate(frames):
         tag = f"[{idx + 1}/{len(frames)}] {os.path.basename(p)}"
-        loc = locate_bar(img, g_cur, f_cur, require_marker=cfg.require_marker,
-                         min_fish_pixels=MIN_FISH_PIXELS)
+        crop, band, fx, gm, ym, reason = _live_view(img, cfg, g_cur, f_cur)
         choice = "n"
-        crop = gm = used = None
-        if loc is not None:
-            crop = img[loc["top"]:loc["top"] + loc["height"],
-                       loc["left"]:loc["left"] + loc["width"]]
-            band, fx, gm, used = detect(crop, g_cur, f_cur, MIN_BAND_PIXELS,
-                                        MIN_FISH_PIXELS, cfg.track_in_bar)
-            # Show the FULL marker mask so the icon is visible if its color
-            # matches; sampling still uses the clean in-bar/icon region (`used`).
-            fm_show = color_mask(crop, *f_cur)
-            key = _show(_detection_view(crop, band, fx, gm, fm_show, tag,
+        if fx is not None:
+            key = _show(_detection_view(crop, band, fx, gm, ym, tag,
                                         "Correct?   Y = yes   N = fix it   S = skip   Q = stop"))
             if key in (ord("y"), 13, 32):
                 choice = "y"
@@ -364,14 +361,14 @@ def _review_calibrate(cfg, image_paths, path):
             elif key in (ord("q"), 27):
                 break
         else:
-            print(f"{tag}: nothing detected here — mark it by hand.")
+            print(f"{tag}: nothing detected ({reason}) — mark it by hand.")
 
         if choice == "y":
-            hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
-            if int((gm > 0).sum()):
-                green_s.append(hsv[gm > 0])
-            if int((used > 0).sum()):
-                fish_s.append(hsv[used > 0])
+            g, f = _bar_samples(crop, band, fx)
+            if g is not None:
+                green_s.append(g)
+            if f is not None:
+                fish_s.append(f)
             accepted += 1
         elif choice == "s":
             skipped += 1
@@ -436,16 +433,14 @@ def _sample_calibrate(cfg, image_paths, path) -> None:
     print("Previewing detection on each scene — press any key to step, s to save.")
     save = True
     for p, f in frames:
-        crop = f[r["top"]:r["top"] + r["height"], r["left"]:r["left"] + r["width"]]
-        band, fx, gm, fm = detect(crop, cfg.green.as_tuples(), cfg.fish.as_tuples(),
-                                  MIN_BAND_PIXELS, MIN_FISH_PIXELS, cfg.track_in_bar)
-        overlay = annotate(crop, band, fx)
-        masks = cv2.cvtColor(cv2.bitwise_or(gm, fm), cv2.COLOR_GRAY2BGR)
-        view = np.vstack([overlay, masks]) if overlay.shape == masks.shape else overlay
-        cv2.imshow(f"preview: {p}", view)
-        if (cv2.waitKey(0) & 0xFF) == ord("q"):
+        crop, band, fx, gm, ym, reason = _live_view(f, cfg, cfg.green.as_tuples(),
+                                                    cfg.fish.as_tuples())
+        key = _show(_detection_view(crop, band, fx, gm, ym,
+                                    f"preview: {os.path.basename(p)} ({reason})",
+                                    "any key = next   Q = quit without saving"))
+        if key == ord("q"):
             save = False
-        cv2.destroyWindow(f"preview: {p}")
+            break
 
     if save:
         cfg.persist(path, colors=True, local=True)
@@ -472,7 +467,6 @@ def main() -> None:
     args = ap.parse_args()
 
     cfg = Config.load(args.config) if args.config else Config.load()
-    origin = (0, 0)  # absolute screen offset of the captured frame
 
     if args.review:
         if not _gui_available():
@@ -500,18 +494,18 @@ def main() -> None:
     if args.learn:
         paths = _expand_paths(args.learn)
         print(f"Learning colors from {len(paths)} sample(s)...")
-        report = _learn_from_images(cfg, paths, require_marker=cfg.require_marker)
+        report = _learn_from_images(cfg, paths)
         ok = sum(1 for _, s, *_ in report if s == "OK")
         print(f"\ngreen={cfg.green.lower}-{cfg.green.upper}  "
               f"fish={cfg.fish.lower}-{cfg.fish.upper}")
-        print(f"detected the bar + fish in {ok}/{len(report)} samples:")
-        for p, status, center, fx in report:
-            extra = f"  band={center:.0f} fish={fx:.0f}" if status == "OK" else ""
-            print(f"  [{status:7}] {os.path.basename(p)}{extra}")
+        print(f"the live detector finds the minigame in {ok}/{len(report)} samples:")
+        for p, status, reason, center, fx in report:
+            extra = f"  band={center:.0f} fish={fx:.0f}" if status == "OK" else f"  ({reason})"
+            print(f"  [{status:4}] {os.path.basename(p)}{extra}")
         cfg.persist(args.config, colors=True)
-        print("\nSaved learned colors to calibration.json. For PARTIAL/MISS samples, "
-              "run `calibrate.py --review <those images>` to hand-fix them. (Colors "
-              "only — your `region` is unchanged.)")
+        print("\nSaved learned colors to calibration.json. For MISS samples, run "
+              "`calibrate.py --review <those images>` to hand-fix them, or press F7 "
+              "in-game if the bar sits outside your capture area.")
         return
 
     if args.sample:
@@ -532,22 +526,7 @@ def main() -> None:
         raise SystemExit("--image needs the GUI build of OpenCV (pip install "
                          "opencv-python in a venv). Without it, use --learn or --hex.")
 
-    # 1) Pick the region bracketing the horizontal fishing bar (scaled to fit,
-    #    so a multi-monitor virtual desktop is selectable).
-    print("Draw a box around the fishing bar, then press Enter (c to cancel).")
-    x, y, w, h = _select_roi_scaled("Select fishing bar region", frame)
-    if w == 0 or h == 0:
-        print("No region selected; keeping existing region.")
-        x, y, w, h = (
-            cfg.region["left"] - origin[0],
-            cfg.region["top"] - origin[1],
-            cfg.region["width"],
-            cfg.region["height"],
-        )
-    cfg.region = {"left": int(x) + origin[0], "top": int(y) + origin[1],
-                  "width": int(w), "height": int(h)}
-
-    # 2) Live-tune the color ranges against the chosen region.
+    # Live-tune the color ranges against the capture area the bot actually scans.
     cv2.namedWindow(CONTROLS, cv2.WINDOW_NORMAL)
     cv2.resizeWindow(CONTROLS, 460, 1)
     _add_color_trackbars("green", cfg.green)
@@ -556,20 +535,16 @@ def main() -> None:
     print("Tune the trackbars until the green box hugs the safe zone and the red "
           "line sits on the fish.  s=save  r=reset  q=quit")
     while True:
-        crop = frame[y:y + h, x:x + w]
-
         g_lo, g_hi = _read_color("green")
         f_lo, f_hi = _read_color("fish")
-        green_mask = color_mask(crop, g_lo, g_hi)
-        fish_mask = color_mask(crop, f_lo, f_hi)
-        band = find_band(green_mask, MIN_BAND_PIXELS)
-        fish_x = find_marker_x(fish_mask, MIN_FISH_PIXELS)
+        crop, band, fish_x, green_mask, fish_mask, reason = _live_view(
+            frame, cfg, (g_lo, g_hi), (f_lo, f_hi))
 
         overlay = annotate(crop, band, fish_x)
-        if band and fish_x is not None:
-            err = fish_x - band.center
-            cv2.putText(overlay, f"error={err:+.0f}px", (4, 16),
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+        label = (f"error={fish_x - band.center:+.0f}px" if fish_x is not None
+                 else reason)
+        cv2.putText(overlay, label, (4, 16), cv2.FONT_HERSHEY_SIMPLEX, 0.5,
+                    (255, 255, 255), 1)
 
         masks = cv2.cvtColor(cv2.bitwise_or(green_mask, fish_mask), cv2.COLOR_GRAY2BGR)
         stack = np.vstack([overlay, masks]) if overlay.shape == masks.shape else overlay
@@ -587,8 +562,8 @@ def main() -> None:
         if key == ord("s"):
             cfg.green.lower, cfg.green.upper = g_lo, g_hi
             cfg.fish.lower, cfg.fish.upper = f_lo, f_hi
-            cfg.persist(args.config, colors=True, local=True)
-            print(f"Saved region={cfg.region} green={g_lo}-{g_hi} fish={f_lo}-{f_hi}")
+            cfg.persist(args.config, colors=True)
+            print(f"Saved green={g_lo}-{g_hi} fish={f_lo}-{f_hi}")
 
     cv2.destroyAllWindows()
 
