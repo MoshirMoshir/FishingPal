@@ -273,6 +273,12 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
             print(f"[FishingPal] focus window set to {title!r}")
 
     def toggle_move():
+        # The box is saved as fractions of the window in front, so only start
+        # while that is the game (locking is always allowed).
+        if not state["move"] and not (state["focus"] and is_focused(state["focus"])):
+            print("[FishingPal] F7 needs the game in front: focus Palworld "
+                  "(F5 there if it isn't set), then press F7")
+            return
         state["move"] = not state["move"]
 
     def request_quit():

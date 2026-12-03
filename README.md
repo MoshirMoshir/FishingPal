@@ -63,7 +63,7 @@ You can also add the following options if you so desire:
 | **F6** | **Arm / disarm.** Armed = the bot watches the capture area for the minigame. Disarmed = it does nothing/deactivated. |
 | **F8** | **Quit.** |
 | **F5** | **Set the target window.** The bot only acts while *one* window is in front (so it pauses when you alt-tab away). It picks that window automatically if you do not set it once it arms; press **F5** while Palworld is focused to point it at the window otherwise. |
-| **F7** | **Setup mode (frame the bar).** Press once: the overlay becomes draggable **and** a translucent green box appears showing what the bot captures. Drag it and pull the **↘** corner to resize so it brackets the fishing bar (It should automatically be set the correct size, but if not you are free to adjust. Press **F7** again to lock it in — your placement is saved. |
+| **F7** | **Setup mode (frame the bar).** Press once with Palworld in front (set with arm or **F5**): the overlay becomes draggable **and** a translucent green box appears showing what the bot captures. Drag it and pull the **↘** corner to resize so it brackets the fishing bar (It should automatically be set the correct size, but if not you are free to adjust. Press **F7** again to lock it in — your placement is saved. |
 
 > **Tip:** if detection ever looks off, run with `--live` — the overlay gains a
 > little pane showing exactly what the bot sees (green = zone, white = line).
