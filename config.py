@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from typing import List
 
 _DIR = os.path.dirname(os.path.abspath(__file__))
@@ -121,64 +121,23 @@ class Config:
     # ------------------------------------------------------------------
     @classmethod
     def from_dict(cls, data: dict) -> "Config":
-        defaults = cls()
-        green = data.get("green", asdict(defaults.green))
-        fish = data.get("fish", asdict(defaults.fish))
-        return cls(
-            region={**defaults.region, **data.get("region", {})},
-            green=ColorRange(list(green["lower"]), list(green["upper"])),
-            fish=ColorRange(list(fish["lower"]), list(fish["upper"])),
-            control_kd=float(data.get("control_kd", defaults.control_kd)),
-            control_lead=float(data.get("control_lead", defaults.control_lead)),
-            hysteresis_px=float(data.get("hysteresis_px", defaults.hysteresis_px)),
-            pos_smooth=float(data.get("pos_smooth", defaults.pos_smooth)),
-            vel_smooth=float(data.get("vel_smooth", defaults.vel_smooth)),
-            adapt=bool(data.get("adapt", defaults.adapt)),
-            dropout_grace=int(data.get("dropout_grace", defaults.dropout_grace)),
-            band_stability_ratio=float(
-                data.get("band_stability_ratio", defaults.band_stability_ratio)),
-            track_in_bar=bool(data.get("track_in_bar", defaults.track_in_bar)),
-            capture_frac={**defaults.capture_frac, **data.get("capture_frac", {})},
-            capture_scale=float(data.get("capture_scale", defaults.capture_scale)),
-            target_fps=int(data.get("target_fps", defaults.target_fps)),
-            invert_control=bool(data.get("invert_control", defaults.invert_control)),
-            auto_detect=bool(data.get("auto_detect", defaults.auto_detect)),
-            engage_frames=int(data.get("engage_frames", defaults.engage_frames)),
-            disengage_frames=int(data.get("disengage_frames", defaults.disengage_frames)),
-            require_marker=bool(data.get("require_marker", defaults.require_marker)),
-            focus_title=str(data.get("focus_title", defaults.focus_title)),
-            arm_hotkey=str(data.get("arm_hotkey", defaults.arm_hotkey)),
-            quit_hotkey=str(data.get("quit_hotkey", defaults.quit_hotkey)),
-            overlay_xy=data.get("overlay_xy", defaults.overlay_xy),
-        )
+        """Defaults overlaid with `data`; unknown keys are ignored."""
+        cfg = cls()
+        for f in fields(cls):
+            if f.name not in data:
+                continue
+            value, default = data[f.name], getattr(cfg, f.name)
+            if isinstance(default, ColorRange):
+                value = ColorRange(list(value["lower"]), list(value["upper"]))
+            elif isinstance(default, dict):  # merge, so a partial dict keeps defaults
+                value = {**default, **value}
+            elif isinstance(default, (bool, int, float, str)):
+                value = type(default)(value)
+            setattr(cfg, f.name, value)
+        return cfg
 
     def to_dict(self) -> dict:
-        return {
-            "region": self.region,
-            "green": asdict(self.green),
-            "fish": asdict(self.fish),
-            "control_kd": self.control_kd,
-            "control_lead": self.control_lead,
-            "hysteresis_px": self.hysteresis_px,
-            "pos_smooth": self.pos_smooth,
-            "vel_smooth": self.vel_smooth,
-            "adapt": self.adapt,
-            "dropout_grace": self.dropout_grace,
-            "band_stability_ratio": self.band_stability_ratio,
-            "track_in_bar": self.track_in_bar,
-            "capture_frac": self.capture_frac,
-            "capture_scale": self.capture_scale,
-            "target_fps": self.target_fps,
-            "invert_control": self.invert_control,
-            "auto_detect": self.auto_detect,
-            "engage_frames": self.engage_frames,
-            "disengage_frames": self.disengage_frames,
-            "require_marker": self.require_marker,
-            "focus_title": self.focus_title,
-            "arm_hotkey": self.arm_hotkey,
-            "quit_hotkey": self.quit_hotkey,
-            "overlay_xy": self.overlay_xy,
-        }
+        return asdict(self)
 
     @staticmethod
     def _read(path):

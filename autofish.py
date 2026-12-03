@@ -509,6 +509,12 @@ def _self_test() -> None:
     first_ok = next(i for i in range(1, 60) if gate.check(200))
     assert first_ok == 41, f"changed width should be re-learned after 40 rejects: {first_ok}"
 
+    # Config: every field survives a save/load round trip; partial dicts merge.
+    tuned = Config(target_fps=90, invert_control=True, overlay_xy=[5, 6])
+    assert Config.from_dict(tuned.to_dict()) == tuned, "config round trip lost a field"
+    part = Config.from_dict({"capture_frac": {"x": 0.5}, "target_fps": "75"})
+    assert part.capture_frac["w"] == Config().capture_frac["w"] and part.target_fps == 75
+
     eng = Engagement(Config(engage_frames=2, disengage_frames=3))
     assert eng.update(True) is False  # 1 hit, not yet
     assert eng.update(True) is True   # 2 hits -> engaged
