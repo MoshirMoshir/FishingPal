@@ -18,11 +18,10 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import logging
+import statistics
 import sys
 import time
-from typing import Optional
-
-import statistics
 from collections import deque
 
 from config import Config
@@ -179,14 +178,12 @@ def build_preview(bgr, green_mask, fish_mask, band, line_x, size=(PREVIEW_W, PRE
 
 def run(cfg: Config, debug: bool = False, overlay: bool = False,
         overlay_pos: str = "top-right", live: bool = False,
-        config_path: Optional[str] = None, focus_title: Optional[str] = None) -> None:
+        config_path: str | None = None, focus_title: str | None = None) -> None:
+    import cv2  # the optional downscale + the --live preview
     import keyboard  # lazy: needs OS hooks, only required for live run
 
-    import cv2  # the optional downscale + the --live preview
-
     from vision import MinigameTracker, Screen
-    from window import (active_window_title, foreground_rect, is_focused,
-                        set_dpi_aware)
+    from window import active_window_title, foreground_rect, is_focused, set_dpi_aware
 
     set_dpi_aware()  # put window rects, capture, and overlay in one pixel space
 
@@ -226,15 +223,14 @@ def run(cfg: Config, debug: bool = False, overlay: bool = False,
 
     def toggle_armed():
         state["armed"] = not state["armed"]
-        if state["armed"]:
-            if state["focus"] is None:  # remember the window we armed from
-                title = active_window_title()
-                if title:
-                    state["focus"] = title
-                    print(f"[FishingPal] focus window set to {title!r}  (F5 to change)")
-                else:  # a blank title would match every window
-                    print("[FishingPal] couldn't read this window's title; "
-                          "press F5 in Palworld to set it")
+        if state["armed"] and state["focus"] is None:  # remember the window we armed from
+            title = active_window_title()
+            if title:
+                state["focus"] = title
+                print(f"[FishingPal] focus window set to {title!r}  (F5 to change)")
+            else:  # a blank title would match every window
+                print("[FishingPal] couldn't read this window's title; "
+                      "press F5 in Palworld to set it")
         # Disarm: the main loop releases the mouse (it owns it; releasing here
         # raced with a press already in flight).
         print(f"[FishingPal] {'ARMED' if state['armed'] else 'DISARMED'}")
@@ -522,6 +518,11 @@ def main() -> None:
     if args.self_test:
         _self_test()
         return
+
+    if args.debug:  # show errors the overlay/window helpers swallow to stay up
+        logging.basicConfig(format="[%(name)s] %(message)s")
+        for name in ("overlay", "window"):
+            logging.getLogger(name).setLevel(logging.DEBUG)
 
     cfg = Config.load(args.config) if args.config else Config.load()
     try:

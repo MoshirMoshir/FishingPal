@@ -16,7 +16,6 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import asdict, dataclass, field, fields
-from typing import List
 
 _DIR = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_PATH = os.path.join(_DIR, "config.json")
@@ -31,8 +30,8 @@ CALIB_FIELDS = ("green", "fish")
 class ColorRange:
     """Inclusive HSV range, OpenCV convention (H 0-179, S/V 0-255)."""
 
-    lower: List[int]
-    upper: List[int]
+    lower: list[int]
+    upper: list[int]
 
     def as_tuples(self):
         return tuple(self.lower), tuple(self.upper)
@@ -112,7 +111,7 @@ class Config:
 
     # ------------------------------------------------------------------
     @classmethod
-    def from_dict(cls, data: dict) -> "Config":
+    def from_dict(cls, data: dict) -> Config:
         """Defaults overlaid with `data`; unknown keys are ignored."""
         cfg = cls()
         for f in fields(cls):
@@ -141,7 +140,7 @@ class Config:
         return {}
 
     @classmethod
-    def load(cls, path: str = DEFAULT_PATH, calib_path: str = CALIB_PATH) -> "Config":
+    def load(cls, path: str = DEFAULT_PATH, calib_path: str = CALIB_PATH) -> Config:
         # defaults < shared calibration.json < local config.json
         data = cls._read(calib_path)
         data.update(cls._read(path))

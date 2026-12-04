@@ -25,7 +25,6 @@ import numpy as np
 from config import Config
 from vision import MinigameTracker, annotate
 
-
 CONTROLS = "FishingPal controls"
 PREVIEW = "FishingPal preview"
 CHANNELS = ("H", "S", "V")
@@ -242,8 +241,8 @@ def _detection_view(crop, band, fish_x, gm, fm, title, question):
     w = max(big.shape[1], maskbig.shape[1])
     head = _panel(w, [
         (title, (230, 230, 230)),
-        (f"minigame: {'FOUND' if fish_x is not None else 'NOT FOUND'}"
-         f"   (what the live bot sees in your capture area)", (150, 230, 150)),
+        ((f"minigame: {'FOUND' if fish_x is not None else 'NOT FOUND'}"
+          "   (what the live bot sees in your capture area)"), (150, 230, 150)),
         ("TOP = screenshot + what it found      BOTTOM = matched pixels (white)",
          (160, 160, 160)),
         (question, (0, 255, 255)),
@@ -405,7 +404,7 @@ def _sample_calibrate(cfg, image_paths, path) -> None:
         raise SystemExit("no readable images for --sample")
 
     # Region: draw it once (tight around the bar) on the first scene.
-    p0, f0 = frames[0]
+    f0 = frames[0][1]
     print("Draw the CAPTURE REGION tightly around the bar, then Enter.")
     x, y, w, h = cv2.selectROI("region", f0, showCrosshair=True)
     cv2.destroyWindow("region")

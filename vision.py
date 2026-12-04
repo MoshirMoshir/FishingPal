@@ -7,7 +7,6 @@ synthetic self-test.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Optional
 
 import cv2
 import numpy as np
@@ -67,7 +66,7 @@ def _marker_x(yellow, left, right, top, bot, *, icon_up_bars=3.0,
     is a fraction of the bar height rejects scattered same-colored noise. Returns
     an absolute x, or None.
     """
-    h, w = yellow.shape[:2]
+    w = yellow.shape[1]
     bar_h = bot - top + 1
     y0 = max(0, top - int(icon_up_bars * bar_h))
     sub = yellow[y0:bot + 1, :]
@@ -224,7 +223,7 @@ class MinigameTracker:
         return band, tx, green, yellow
 
 
-def annotate(bgr: np.ndarray, band: Optional[Band], fish_x: Optional[float]) -> np.ndarray:
+def annotate(bgr: np.ndarray, band: Band | None, fish_x: float | None) -> np.ndarray:
     """Draw detection overlays (used by the calibrate tool)."""
     out = bgr.copy()
     h = out.shape[0]

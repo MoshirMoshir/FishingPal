@@ -6,6 +6,10 @@ bot from clicking on a browser when you alt-tab to look something up.
 """
 from __future__ import annotations
 
+import logging
+
+log = logging.getLogger(__name__)  # silent unless --debug turns it on
+
 
 def set_dpi_aware():
     """Make this process per-monitor DPI-aware (Windows).
@@ -28,15 +32,16 @@ def set_dpi_aware():
             ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
             return True
         except Exception:
-            pass
+            log.debug("set_dpi_aware failed (ignored)", exc_info=True)
         try:  # Per-Monitor-Aware (Win8.1+)
             ctypes.windll.shcore.SetProcessDpiAwareness(2)
             return True
         except Exception:
-            pass
+            log.debug("set_dpi_aware failed (ignored)", exc_info=True)
         ctypes.windll.user32.SetProcessDPIAware()  # system-DPI-aware (Vista+)
         return True
     except Exception:
+        log.debug("set_dpi_aware failed (ignored)", exc_info=True)
         return False
 
 
@@ -63,6 +68,7 @@ def active_window_title():
         user32.GetWindowTextW(hwnd, buf, length + 1)
         return buf.value
     except Exception:
+        log.debug("active_window_title failed (ignored)", exc_info=True)
         return None
 
 
@@ -89,6 +95,7 @@ def foreground_rect():
             return None
         return int(rect.left), int(rect.top), w, h
     except Exception:
+        log.debug("foreground_rect failed (ignored)", exc_info=True)
         return None
 
 

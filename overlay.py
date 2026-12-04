@@ -12,7 +12,10 @@ bot. Call only from the main thread; `update()` pumps the GUI event loop.
 """
 from __future__ import annotations
 
+import logging
 import time
+
+log = logging.getLogger(__name__)  # silent unless --debug turns it on
 
 POSITIONS = ("top-right", "top-left", "bottom-right", "bottom-left",
              "center-right", "center-left", "top-center", "bottom-center", "center")
@@ -44,7 +47,7 @@ class Overlay:
             try:
                 self.root.attributes("-alpha", 0.88)
             except Exception:
-                pass
+                log.debug("__init__ failed (ignored)", exc_info=True)
             self.bg = "#0b0b10"
             self.move_bg = "#243049"
             self.root.config(bg=self.bg)
@@ -91,6 +94,7 @@ class Overlay:
             self.root.update()
             self.ok = True
         except Exception:
+            log.debug("__init__ failed (overlay disabled)", exc_info=True)
             self.ok = False
 
     def _place(self, pos, w, h, start_xy):
@@ -121,7 +125,8 @@ class Overlay:
             style = (style | TRANSP) if on else (style & ~TRANSP)
             ctypes.windll.user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style)
         except Exception:
-            pass  # non-Windows: still shows, just not click-through
+            log.debug("_set_clickthrough failed (ignored)", exc_info=True)
+            # non-Windows: still shows, just not click-through
 
     # -- drag (move mode) ------------------------------------------------
     def _on_press(self, e):
@@ -133,7 +138,7 @@ class Overlay:
         try:
             self.root.geometry(f"+{e.x_root - self._off[0]}+{e.y_root - self._off[1]}")
         except Exception:
-            pass
+            log.debug("_on_drag failed (ignored)", exc_info=True)
 
     def set_move_mode(self, on):
         if not self.ok or on == self._move:
@@ -149,12 +154,14 @@ class Overlay:
                 self._log.config(bg=bg)
             self._status.config(text="DRAG me - F7 to lock" if on else "idle")
         except Exception:
+            log.debug("set_move_mode failed (overlay disabled)", exc_info=True)
             self.ok = False
 
     def xy(self):
         try:
             return [self.root.winfo_x(), self.root.winfo_y()]
         except Exception:
+            log.debug("xy failed (ignored)", exc_info=True)
             return None
 
     # -- capture-area box (shown in move mode so you can size the scan) ---
@@ -169,7 +176,7 @@ class Overlay:
             try:
                 box.attributes("-alpha", 0.32)
             except Exception:
-                pass
+                log.debug("_build_capture_box failed (ignored)", exc_info=True)
             fill, strip = "#23d18b", "#0b6b46"
             box.config(bg=fill)
             label = tk.Label(box, text="CAPTURE AREA  —  drag • resize ↘ • F7 to lock",
@@ -186,6 +193,7 @@ class Overlay:
             box.withdraw()
             self._box = box
         except Exception:
+            log.debug("_build_capture_box failed (ignored)", exc_info=True)
             self._box = None
 
     def _box_press(self, e):
@@ -195,7 +203,7 @@ class Overlay:
         try:
             self._box.geometry(f"+{e.x_root - self._box_off[0]}+{e.y_root - self._box_off[1]}")
         except Exception:
-            pass
+            log.debug("_box_move failed (ignored)", exc_info=True)
 
     def _grip_press(self, e):
         self._grip_start = (e.x_root, e.y_root,
@@ -208,7 +216,7 @@ class Overlay:
             h = max(40, h0 + (e.y_root - y0))
             self._box.geometry(f"{int(w)}x{int(h)}")
         except Exception:
-            pass
+            log.debug("_grip_resize failed (ignored)", exc_info=True)
 
     def show_capture_box(self, left, top, w, h):
         if not self.ok or self._box is None:
@@ -219,7 +227,7 @@ class Overlay:
             self._box.attributes("-topmost", True)
             self._set_clickthrough(False, self._box)  # interactive while configuring
         except Exception:
-            pass
+            log.debug("show_capture_box failed (ignored)", exc_info=True)
 
     def hide_capture_box(self):
         if not self.ok or self._box is None:
@@ -227,7 +235,7 @@ class Overlay:
         try:
             self._box.withdraw()
         except Exception:
-            pass
+            log.debug("hide_capture_box failed (ignored)", exc_info=True)
 
     def capture_box_rect(self):
         """Current (left, top, width, height) of the box in screen pixels."""
@@ -238,6 +246,7 @@ class Overlay:
             return (self._box.winfo_x(), self._box.winfo_y(),
                     self._box.winfo_width(), self._box.winfo_height())
         except Exception:
+            log.debug("capture_box_rect failed (ignored)", exc_info=True)
             return None
 
     def set_visible(self, show):
@@ -252,6 +261,7 @@ class Overlay:
                 self.root.withdraw()
             self._visible = show
         except Exception:
+            log.debug("set_visible failed (overlay disabled)", exc_info=True)
             self.ok = False
 
     # -- status / logs (main thread only) --------------------------------
@@ -262,6 +272,7 @@ class Overlay:
             self._arm.config(text="ARMED" if armed else "DISARMED",
                              fg="#56e06a" if armed else "#ff5d5d")
         except Exception:
+            log.debug("set_armed failed (overlay disabled)", exc_info=True)
             self.ok = False
 
     def set_status(self, text):
@@ -270,6 +281,7 @@ class Overlay:
         try:
             self._status.config(text=text)
         except Exception:
+            log.debug("set_status failed (overlay disabled)", exc_info=True)
             self.ok = False
 
     def set_preview(self, data_b64):
@@ -281,7 +293,7 @@ class Overlay:
             self._preview.config(image=img)
             self._preview_img = img  # keep a ref or tk garbage-collects it
         except Exception:
-            pass
+            log.debug("set_preview failed (ignored)", exc_info=True)
 
     def log_line(self, text):
         if not self.ok or not self.debug:
@@ -302,7 +314,7 @@ class Overlay:
             self._log.insert("end", txt + "\n")
             tag = f"l{i}"
             self._log.tag_add(tag, f"{i + 1}.0", f"{i + 1}.end")
-            self._log.tag_config(tag, foreground="#%02x%02x%02x" % (0, v, int(v * 0.35)))
+            self._log.tag_config(tag, foreground=f"#00{v:02x}{int(v * 0.35):02x}")
         self._log.config(state="disabled")
 
     def update(self):
@@ -314,6 +326,7 @@ class Overlay:
             self.root.update_idletasks()
             self.root.update()
         except Exception:
+            log.debug("update failed (overlay disabled)", exc_info=True)
             self.ok = False
 
     def close(self):
@@ -322,5 +335,5 @@ class Overlay:
         try:
             self.root.destroy()
         except Exception:
-            pass
+            log.debug("close failed (overlay disabled)", exc_info=True)
         self.ok = False
